@@ -2,6 +2,7 @@ import ast
 import json
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any, Literal
 
@@ -11,6 +12,7 @@ import plotly.graph_objects as go
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -20,11 +22,19 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 load_dotenv(BASE_DIR / ".env")
 
 ALLOWED_EXTENSIONS = {".csv", ".xlsx", ".xls"}
+ALLOWED_IMAGE_EXTENSIONS = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".heic": "image/heic",
+}
 MAX_PROMPT_CHARS = 3000
 GEMINI_TIMEOUT_SECONDS = 30
 
-# In-memory cache of uploaded DataFrames keyed by sanitized filename
+# In-memory cache of uploaded DataFrames and precomputed summaries keyed by filename
 DATAFRAME_CACHE: dict[str, pd.DataFrame] = {}
+SUMMARY_CACHE: dict[str, dict[str, Any]] = {}
 
 SAFE_BUILTINS = {
     "abs": abs,
@@ -108,19 +118,54 @@ def read_dataframe(file_path: Path) -> pd.DataFrame:
     raise HTTPException(status_code=400, detail="Unsupported file type. Upload .csv, .xlsx, or .xls.")
 
 
-def get_cached_dataframe(filename: str, file_path: Path) -> pd.DataFrame:
-    """Return DataFrame from in-memory cache, or load from disk and cache it."""
+def compute_dataset_summary(df: pd.DataFrame) -> dict[str, Any]:
+    """Compute and return compact summary (columns, dtypes, describe, top 5 values per column)."""
+    col_names = [str(c) for c in df.columns]
+    dtypes = {str(col): str(dt) for col, dt in df.dtypes.items()}
+
+    num_df = df.select_dtypes(include="number").iloc[:, :12]
+    describe_dict = (
+        to_json_safe(num_df.describe().loc[["count", "mean", "min", "max"]].round(2).to_dict())
+        if not num_df.empty
+        else {}
+    )
+
+    top_values: dict[str, dict[str, int]] = {}
+    for col in df.select_dtypes(include=["object", "category", "string"]).columns[:8]:
+        vc = df[col].dropna().astype(str).value_counts().head(5)
+        top_values[str(col)] = {str(k): int(v) for k, v in vc.items()}
+
+    sample_df = df.head(5).iloc[:, :15]
+    sample_rows = json.loads(sample_df.to_json(orient="records", date_format="iso"))
+
+    return {
+        "row_count": int(df.shape[0]),
+        "col_count": int(df.shape[1]),
+        "columns": col_names,
+        "dtypes": dtypes,
+        "describe": describe_dict,
+        "top_values": top_values,
+        "sample_rows": sample_rows,
+    }
+
+
+def get_cached_dataframe_and_summary(filename: str, file_path: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Return DataFrame and summary from in-memory cache, or compute and cache them."""
     if filename not in DATAFRAME_CACHE:
         DATAFRAME_CACHE[filename] = read_dataframe(file_path)
-    return DATAFRAME_CACHE[filename]
+    df = DATAFRAME_CACHE[filename]
+    if filename not in SUMMARY_CACHE:
+        SUMMARY_CACHE[filename] = compute_dataset_summary(df)
+    return df, SUMMARY_CACHE[filename]
 
 
-def compute_quick_pandas_summary(df: pd.DataFrame, question: str) -> dict[str, Any] | None:
-    """For common total/top-item questions, compute aggregates directly with Pandas."""
+def try_pandas_first(df: pd.DataFrame, question: str) -> dict[str, Any] | None:
+    """Attempt to answer common shopkeeper queries directly with Pandas (max 10 rows)."""
     q = question.lower()
     keywords = (
         "total", "sum", "top", "highest", "best", "average", "mean", "count",
-        "sales", "revenue", "profit", "ಒಟ್ಟು", "ಮಾರಾಟ", "ಗರಿಷ್ಠ", "ಟಾಪ್",
+        "sales", "revenue", "profit", "category", "by ", "how many", "rows",
+        "ಒಟ್ಟು", "ಮಾರಾಟ", "ಗರಿಷ್ಠ", "ಟಾಪ್",
     )
     if not any(kw in q for kw in keywords):
         return None
@@ -128,76 +173,76 @@ def compute_quick_pandas_summary(df: pd.DataFrame, question: str) -> dict[str, A
     numeric_cols = df.select_dtypes(include="number").columns.tolist()
     cat_cols = df.select_dtypes(include=["object", "category", "string"]).columns.tolist()
 
-    result: dict[str, Any] = {"row_count": int(len(df))}
-    if numeric_cols:
-        # Limit to first 10 numeric columns to keep payload compact on 100+ col sheets
-        sums = df[numeric_cols[:10]].sum(numeric_only=True).round(2).to_dict()
-        result["numeric_totals"] = to_json_safe(sums)
-
-        # Pick likely value column (sales/amount/total/price/profit or first numeric)
+    # Match column names mentioned in the question if possible
+    target_num = next((c for c in numeric_cols if str(c).lower() in q), None)
+    if target_num is None and numeric_cols:
         target_num = next(
             (c for c in numeric_cols if any(k in str(c).lower() for k in ("sale", "amount", "total", "rev", "profit", "qty", "price"))),
             numeric_cols[0],
         )
-        if cat_cols:
-            target_cat = next(
-                (c for c in cat_cols if any(k in str(c).lower() for k in ("item", "product", "name", "category", "shop"))),
-                cat_cols[0],
-            )
-            top_grouped = (
-                df.groupby(target_cat, dropna=True)[target_num]
-                .sum()
-                .sort_values(ascending=False)
-                .head(5)
-                .round(2)
-            )
-            result["top_by_" + str(target_cat)] = {
-                "metric": str(target_num),
-                "items": to_json_safe(top_grouped.to_dict()),
-            }
-    return result
+
+    target_cat = next((c for c in cat_cols if str(c).lower() in q), None)
+    if target_cat is None and cat_cols:
+        target_cat = next(
+            (c for c in cat_cols if any(k in str(c).lower() for k in ("item", "product", "name", "category", "shop"))),
+            cat_cols[0],
+        )
+
+    result: dict[str, Any] = {"row_count": int(len(df))}
+    chart_type = "none"
+    chart_data: dict[str, Any] | None = None
+
+    if numeric_cols:
+        sums = df[numeric_cols[:10]].sum(numeric_only=True).round(2).to_dict()
+        result["numeric_totals"] = to_json_safe(sums)
+
+    wants_breakdown = any(kw in q for kw in ("top", "highest", "best", "by ", "category", "ಟಾಪ್", "ಗರಿಷ್ಠ"))
+    if wants_breakdown and target_num is not None and target_cat is not None:
+        n_match = re.search(r"\btop\s+(\d+)\b", q)
+        top_n = min(int(n_match.group(1)) if n_match else 5, 10)
+        grouped = (
+            df.groupby(target_cat, dropna=True)[target_num]
+            .sum()
+            .sort_values(ascending=False)
+            .head(top_n)
+            .round(2)
+        )
+        rows = [{str(target_cat): str(k), str(target_num): to_json_safe(v)} for k, v in grouped.items()]
+        result["rows"] = rows[:10]
+        result["metric"] = str(target_num)
+        result["group_by"] = str(target_cat)
+        chart_type = "bar"
+        chart_data = {
+            "x": [str(k) for k in grouped.index.tolist()],
+            "y": [to_json_safe(v) for v in grouped.values.tolist()],
+        }
+
+    return {
+        "pandas_result": result,
+        "chart_type": chart_type,
+        "chart_data": chart_data,
+        "chart_title": f"{target_num} by {target_cat}" if chart_type == "bar" else "",
+        "x_label": str(target_cat) if chart_type == "bar" else "",
+        "y_label": str(target_num) if chart_type == "bar" else "",
+    }
 
 
-def build_compact_prompt_context(df: pd.DataFrame, question: str) -> str:
-    """Build a compact <=3000 char dataset context (never sending the full DataFrame)."""
-    df_trunc = df.head(10)
-    col_names = [str(c) for c in df.columns]
-    cols_preview = col_names[:40]
-    cols_note = f" (showing first 40 of {len(col_names)})" if len(col_names) > 40 else ""
-
-    # 5 sample rows, capped to first 15 columns if wide
-    sample_df = df_trunc.head(5).iloc[:, :15]
-    sample_rows = json.loads(sample_df.to_json(orient="records", date_format="iso"))
-
-    # Numeric summary via df.describe()
-    num_df = df.select_dtypes(include="number").iloc[:, :8]
-    numeric_summary = (
-        to_json_safe(num_df.describe().loc[["count", "mean", "min", "max"]].round(2).to_dict())
-        if not num_df.empty
-        else {}
-    )
-
-    # Top values for up to 5 categorical columns
-    top_values: dict[str, dict[str, int]] = {}
-    for col in df.select_dtypes(include=["object", "category", "string"]).columns[:5]:
-        vc = df[col].dropna().astype(str).value_counts().head(3)
-        top_values[str(col)] = {str(k): int(v) for k, v in vc.items()}
-
-    quick_result = compute_quick_pandas_summary(df, question)
+def format_cached_summary_for_prompt(summary: dict[str, Any]) -> str:
+    """Format cached summary into a compact <=1800 char string (never sending full DataFrame)."""
+    cols = summary["columns"]
+    cols_preview = cols[:35]
+    cols_note = f" (first 35 of {len(cols)})" if len(cols) > 35 else ""
+    dtypes_preview = {k: summary["dtypes"][k] for k in cols_preview if k in summary["dtypes"]}
 
     parts = [
-        f"Rows: {df.shape[0]}, Columns ({len(col_names)}{cols_note}): {json.dumps(cols_preview, ensure_ascii=False)}",
-        f"5 Sample Rows: {json.dumps(sample_rows, ensure_ascii=False)}",
-        f"Numeric Summary: {json.dumps(numeric_summary, ensure_ascii=False)}",
-        f"Top Values: {json.dumps(top_values, ensure_ascii=False)}",
+        f"Shape: {summary['row_count']} rows x {summary['col_count']} cols{cols_note}",
+        f"Columns & dtypes: {json.dumps(dtypes_preview, ensure_ascii=False)}",
+        f"5 Sample Rows: {json.dumps(summary['sample_rows'], ensure_ascii=False)}",
+        f"Describe (numeric): {json.dumps(summary['describe'], ensure_ascii=False)}",
+        f"Top 5 Values: {json.dumps(summary['top_values'], ensure_ascii=False)}",
     ]
-    if quick_result is not None:
-        parts.append(f"Precomputed Pandas Result: {json.dumps(quick_result, ensure_ascii=False)}")
-
-    context = "\n".join(parts)
-    if len(context) > 1900:
-        context = context[:1900] + "..."
-    return context
+    text = "\n".join(parts)
+    return text[:1800] + ("..." if len(text) > 1800 else "")
 
 
 def to_json_safe(value: Any) -> Any:
@@ -270,6 +315,16 @@ def execute_pandas_code(code: str, df: pd.DataFrame) -> tuple[str, dict[str, Any
     return answer, chart_data
 
 
+def shorten_category_label(label: Any, max_len: int = 24) -> str:
+    """Take only the last segment after the last '|' and trim if still overly long."""
+    text = str(label).strip()
+    if "|" in text:
+        text = text.rsplit("|", 1)[-1].strip()
+    if len(text) > max_len:
+        return text[: max_len - 1] + "…"
+    return text
+
+
 def build_plotly_payload(
     chart_type: Literal["bar", "line", "pie", "none"],
     chart_data: dict[str, Any] | None,
@@ -277,30 +332,69 @@ def build_plotly_payload(
     x_label: str = "",
     y_label: str = "",
 ) -> dict[str, Any] | None:
-    """Build a Plotly JSON payload using plotly.graph_objects."""
+    """Build a Plotly JSON payload with shortened labels, % labels, and full-name hover tooltips."""
     if chart_type == "none" or not chart_data:
         return None
 
     fig = go.Figure()
 
     if chart_type == "bar":
-        x = chart_data.get("x") or chart_data.get("labels") or []
+        raw_x = chart_data.get("x") or chart_data.get("labels") or []
         y = chart_data.get("y") or chart_data.get("values") or []
-        if not x or not y:
+        if not raw_x or not y:
             return None
-        fig.add_trace(go.Bar(x=x, y=y, marker_color="#0f766e"))
+        full_x = [str(item) for item in raw_x]
+        short_x = [shorten_category_label(item) for item in full_x]
+        numeric_y = [float(v) if isinstance(v, (int, float)) else 0.0 for v in y]
+        total = sum(numeric_y)
+        pct_labels = [f"{(v / total * 100):.1f}%" if total > 0 else "" for v in numeric_y]
+        fig.add_trace(
+            go.Bar(
+                x=short_x,
+                y=y,
+                customdata=full_x,
+                text=pct_labels,
+                textposition="outside",
+                cliponaxis=False,
+                marker_color="#0f766e",
+                hovertemplate="%{customdata}<br>Value: %{y:,.2f} (%{text})<extra></extra>",
+            )
+        )
     elif chart_type == "line":
-        x = chart_data.get("x") or chart_data.get("labels") or []
+        raw_x = chart_data.get("x") or chart_data.get("labels") or []
         y = chart_data.get("y") or chart_data.get("values") or []
-        if not x or not y:
+        if not raw_x or not y:
             return None
-        fig.add_trace(go.Scatter(x=x, y=y, mode="lines+markers", line={"color": "#0f766e", "width": 3}))
+        full_x = [str(item) for item in raw_x]
+        short_x = [shorten_category_label(item) for item in full_x]
+        fig.add_trace(
+            go.Scatter(
+                x=short_x,
+                y=y,
+                customdata=full_x,
+                mode="lines+markers",
+                line={"color": "#0f766e", "width": 3},
+                hovertemplate="%{customdata}<br>Value: %{y:,.2f}<extra></extra>",
+            )
+        )
     elif chart_type == "pie":
-        labels = chart_data.get("labels") or chart_data.get("x") or []
+        raw_labels = chart_data.get("labels") or chart_data.get("x") or []
         values = chart_data.get("values") or chart_data.get("y") or []
-        if not labels or not values:
+        if not raw_labels or not values:
             return None
-        fig.add_trace(go.Pie(labels=labels, values=values, hole=0.35))
+        full_labels = [str(item) for item in raw_labels]
+        short_labels = [shorten_category_label(item) for item in full_labels]
+        fig.add_trace(
+            go.Pie(
+                labels=short_labels,
+                values=values,
+                customdata=full_labels,
+                hole=0.35,
+                textinfo="label+percent",
+                textposition="auto",
+                hovertemplate="%{customdata}<br>Value: %{value:,.2f} (%{percent})<extra></extra>",
+            )
+        )
     else:
         return None
 
@@ -308,7 +402,9 @@ def build_plotly_payload(
         title=title or None,
         xaxis_title=x_label or None if chart_type != "pie" else None,
         yaxis_title=y_label or None if chart_type != "pie" else None,
-        margin={"l": 40, "r": 20, "t": 45 if title else 20, "b": 45},
+        xaxis={"automargin": True, "tickangle": -25} if chart_type != "pie" else None,
+        yaxis={"automargin": True} if chart_type != "pie" else None,
+        margin={"l": 45, "r": 25, "t": 55 if title else 30, "b": 60},
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         autosize=True,
@@ -362,6 +458,7 @@ async def upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=f"Could not read file: {exc}") from exc
 
     DATAFRAME_CACHE[safe_name] = df
+    SUMMARY_CACHE[safe_name] = compute_dataset_summary(df)
     preview_rows = json.loads(df.head(5).to_json(orient="records", date_format="iso"))
 
     return {
@@ -386,23 +483,40 @@ def ask_question(payload: AskRequest) -> dict[str, Any]:
     if file_path.parent != UPLOAD_DIR.resolve() or not file_path.exists():
         raise HTTPException(status_code=404, detail=f"File '{safe_name}' not found. Upload it first.")
 
-    df = get_cached_dataframe(safe_name, file_path)
-    compact_context = build_compact_prompt_context(df, payload.question)
+    start_time = time.perf_counter()
+    df, summary = get_cached_dataframe_and_summary(safe_name, file_path)
+    summary_text = format_cached_summary_for_prompt(summary)
+    pandas_first = try_pandas_first(df, payload.question)
 
-    prompt = f"""You are SheetMind-AI, a fast data analyst for Tier-2 Indian shopkeepers.
-Dataset summary (NOT full data):
-{compact_context}
+    if pandas_first is not None:
+        result_json = json.dumps(pandas_first["pandas_result"], ensure_ascii=False)[:1000]
+        prompt = f"""You are SheetMind-AI for Tier-2 Indian shopkeepers.
+Cached Dataset Summary:
+{summary_text}
 
-Question (English or Kannada): "{payload.question[:300]}"
+Pandas Computed Result (max 10 rows):
+{result_json}
+
+Question: "{payload.question[:300]}"
+
+Explain the Pandas Computed Result clearly and concisely in the SAME language as the Question (English if English, Kannada if Kannada).
+Return ONLY valid JSON: {{"answer": "..."}}
+"""
+    else:
+        prompt = f"""You are SheetMind-AI, a fast data analyst for Tier-2 Indian shopkeepers.
+Cached Dataset Summary (NOT full data):
+{summary_text}
+
+Question: "{payload.question[:300]}"
 
 Return ONLY valid JSON:
-- If "Precomputed Pandas Result" already answers the question, set "pandas_code": "" and directly set "answer" (strictly in the SAME language as the Question above: English if English, Kannada if Kannada) and "chart_data" (optional).
-- Otherwise set "pandas_code" using `df` and `pd` (no imports/I/O) assigning `answer` (strictly in the SAME language as the Question above) and `chart_data` (`None` or {{"x":[...],"y":[...]}} for bar/line or {{"labels":[...],"values":[...]}} for pie, max 10 items).
+- "pandas_code": Safe Pandas code using `df` and `pd` (no imports/I/O) assigning `answer` (strictly in the SAME language as the Question: English if English, Kannada if Kannada) and `chart_data` (`None` or {{"x":[...],"y":[...]}} for bar/line or {{"labels":[...],"values":[...]}} for pie, max 10 rows/items).
 - "chart_type": "bar" | "line" | "pie" | "none"
 - "chart_title": short title in question's language
 - "x_label": short label or ""
 - "y_label": short label or ""
 """
+
     if len(prompt) > MAX_PROMPT_CHARS:
         prompt = prompt[:MAX_PROMPT_CHARS]
 
@@ -427,35 +541,187 @@ Return ONLY valid JSON:
     if ai_plan is None:
         raise HTTPException(status_code=502, detail=f"Gemini API error: {last_exc}") from last_exc
 
-    pandas_code = (ai_plan.get("pandas_code") or "").strip()
-    chart_type = ai_plan.get("chart_type", "none")
-    if chart_type not in {"bar", "line", "pie", "none"}:
-        chart_type = "none"
-
-    if pandas_code:
-        try:
-            answer, chart_data = execute_pandas_code(pandas_code, df)
-        except Exception as exc:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Failed to execute analysis on the dataset: {exc}",
-            ) from exc
-    else:
+    if pandas_first is not None:
         answer = str(ai_plan.get("answer") or "Analysis complete.")
-        raw_chart = ai_plan.get("chart_data")
-        chart_data = to_json_safe(raw_chart) if isinstance(raw_chart, dict) else None
+        chart_type = pandas_first["chart_type"]
+        chart_data = pandas_first["chart_data"]
+        chart_title = pandas_first["chart_title"]
+        x_label = pandas_first["x_label"]
+        y_label = pandas_first["y_label"]
+    else:
+        pandas_code = (ai_plan.get("pandas_code") or "").strip()
+        chart_type = ai_plan.get("chart_type", "none")
+        if chart_type not in {"bar", "line", "pie", "none"}:
+            chart_type = "none"
+
+        if pandas_code:
+            try:
+                answer, chart_data = execute_pandas_code(pandas_code, df)
+            except Exception as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Failed to execute analysis on the dataset: {exc}",
+                ) from exc
+        else:
+            answer = str(ai_plan.get("answer") or "Analysis complete.")
+            raw_chart = ai_plan.get("chart_data")
+            chart_data = to_json_safe(raw_chart) if isinstance(raw_chart, dict) else None
+
+        chart_title = str(ai_plan.get("chart_title", ""))
+        x_label = str(ai_plan.get("x_label", ""))
+        y_label = str(ai_plan.get("y_label", ""))
 
     plotly_payload = build_plotly_payload(
         chart_type=chart_type,
         chart_data=chart_data,
-        title=str(ai_plan.get("chart_title", "")),
-        x_label=str(ai_plan.get("x_label", "")),
-        y_label=str(ai_plan.get("y_label", "")),
+        title=chart_title,
+        x_label=x_label,
+        y_label=y_label,
     )
+
+    elapsed_seconds = round(time.perf_counter() - start_time, 2)
 
     return {
         "answer": answer,
         "chart_type": chart_type if plotly_payload else "none",
         "data": plotly_payload,
+        "elapsed_seconds": elapsed_seconds,
     }
+
+
+class SaveExcelRequest(BaseModel):
+    filename: str = Field(default="handwritten_bill.xlsx", min_length=1)
+    rows: list[dict[str, Any]] = Field(..., min_length=1)
+
+
+@app.post("/photo-to-excel")
+async def photo_to_excel(file: UploadFile = File(...)) -> dict[str, Any]:
+    """Extract Date, Item, Qty, Price rows from a handwritten/printed bill image (English or Kannada)."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key or api_key == "your_google_gemini_api_key_here":
+        raise HTTPException(
+            status_code=500,
+            detail="GEMINI_API_KEY is not configured. Add it to backend/.env.",
+        )
+
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="No image file provided.")
+
+    safe_name = sanitize_filename(file.filename)
+    ext = Path(safe_name).suffix.lower()
+    mime_type = ALLOWED_IMAGE_EXTENSIONS.get(ext) or file.content_type
+    if not mime_type or not mime_type.startswith("image/"):
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported image format. Upload a .jpg, .jpeg, .png, or .webp image.",
+        )
+
+    image_bytes = await file.read()
+    if not image_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded image is empty.")
+
+    vision_prompt = """You are an OCR assistant for Indian shopkeepers.
+Read this photo of a handwritten or printed bill / khata register (it may be in English, Kannada / ಕನ್ನಡ, or mixed).
+Extract every line item into a JSON object with a "rows" array.
+Each row MUST have exactly these 4 keys:
+- "Date": date string if visible (e.g. "2026-11-27" or as written), or "" if not shown
+- "Item": item/product name (keep Kannada text if written in Kannada, or English if in English)
+- "Qty": numeric quantity (default 1 if not shown)
+- "Price": numeric total or unit price (number only, no currency symbol)
+
+Return ONLY valid JSON: {"rows": [{"Date": "...", "Item": "...", "Qty": 1, "Price": 100}]}
+"""
+
+    genai.configure(api_key=api_key, transport="rest")
+    extracted = None
+    last_exc: Exception | None = None
+    used_model = "gemini-2.5-flash"
+
+    for model_name in ("gemini-2.5-flash", "gemini-3.1-flash-lite"):
+        try:
+            model = genai.GenerativeModel(
+                model_name,
+                generation_config={"response_mime_type": "application/json"},
+            )
+            response = model.generate_content(
+                [
+                    vision_prompt,
+                    {"mime_type": mime_type, "data": image_bytes},
+                ],
+                request_options={"timeout": GEMINI_TIMEOUT_SECONDS},
+            )
+            extracted = parse_gemini_json(response.text)
+            used_model = model_name
+            break
+        except Exception as exc:
+            last_exc = exc
+
+    if extracted is None:
+        raise HTTPException(status_code=502, detail=f"Gemini Vision API error: {last_exc}") from last_exc
+
+    raw_rows = extracted.get("rows") if isinstance(extracted, dict) else extracted
+    if not isinstance(raw_rows, list):
+        raw_rows = []
+
+    normalized_rows = []
+    for row in raw_rows:
+        if not isinstance(row, dict):
+            continue
+        normalized_rows.append(
+            {
+                "Date": str(row.get("Date") or ""),
+                "Item": str(row.get("Item") or ""),
+                "Qty": row.get("Qty", 1),
+                "Price": row.get("Price", 0),
+            }
+        )
+
+    return {
+        "columns": ["Date", "Item", "Qty", "Price"],
+        "rows": normalized_rows,
+        "model_used": used_model,
+    }
+
+
+@app.post("/save-excel")
+def save_excel(payload: SaveExcelRequest) -> dict[str, Any]:
+    """Save edited bill rows to an .xlsx file in uploads/ and cache it for Ask AI."""
+    safe_name = sanitize_filename(payload.filename)
+    if not safe_name.lower().endswith(".xlsx"):
+        safe_name = f"{Path(safe_name).stem}.xlsx"
+
+    dest_path = (UPLOAD_DIR / safe_name).resolve()
+    if dest_path.parent != UPLOAD_DIR.resolve():
+        raise HTTPException(status_code=400, detail="Invalid file path.")
+
+    df = pd.DataFrame(payload.rows)
+    for col in ("Qty", "Price"):
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
+
+    df.to_excel(dest_path, index=False, engine="openpyxl")
+    DATAFRAME_CACHE[safe_name] = df
+    SUMMARY_CACHE[safe_name] = compute_dataset_summary(df)
+    preview_rows = json.loads(df.head(5).to_json(orient="records", date_format="iso"))
+
+    return {
+        "filename": safe_name,
+        "columns": [str(col) for col in df.columns],
+        "first_5_rows": preview_rows,
+        "shape": {"rows": int(df.shape[0]), "columns": int(df.shape[1])},
+    }
+
+
+@app.get("/download/{filename}")
+def download_excel(filename: str) -> FileResponse:
+    """Download a saved Excel file from uploads/."""
+    safe_name = sanitize_filename(filename)
+    file_path = (UPLOAD_DIR / safe_name).resolve()
+    if file_path.parent != UPLOAD_DIR.resolve() or not file_path.exists():
+        raise HTTPException(status_code=404, detail="File not found.")
+    return FileResponse(
+        path=file_path,
+        filename=safe_name,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 

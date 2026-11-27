@@ -1,7 +1,7 @@
 # SheetMind-AI
 > **AI Data Analyst for Small Businesses in Tier-2 India**
 
-[![Status](https://img.shields.io/badge/Status-MVP%20in%20Progress-orange)](https://github.com/)
+[![Status](https://img.shields.io/badge/Status-Phase%202%20Complete-brightgreen)](https://github.com/)
 [![Built For](https://img.shields.io/badge/Event-CloudCosmos%20Hiring%20Drive-blue)](https://github.com/)
 
 ---
@@ -19,11 +19,13 @@ Small business owners and local shopkeepers across Tier-2 and rural India mainta
 
 ## 🚀 Key Features
 
-- 📸 **Photo-to-Excel:** Extract tabular data instantly from photos of physical paper bills, invoices, and handwritten notebooks using OCR & multimodal AI.
-- 🗣️ **Kannada Voice Input:** Ask data questions seamlessly using voice in regional languages (Kannada & English).
-- 📊 **Auto Charts with Plotly:** Automatically generate dynamic, interactive data visualizations tailored to user queries.
-- 💬 **WhatsApp Daily Report:** Deliver automated end-of-day sales snapshots and performance summaries directly to WhatsApp.
-- 📄 **PDF Download:** Export clean, executive-ready analytics reports and visual dashboards with a single click.
+- 📸 **Photo to Excel:** Snap or upload photos of handwritten bills or physical khata registers (English & Kannada). Multimodal Gemini Vision extracts `Date`, `Item`, `Qty`, and `Price` into structured tabular data.
+- ✍️ **Editable Table:** Review and correct OCR results with an intuitive inline editor, add/remove rows, and click **"Save as Excel"** or download the generated `.xlsx` file.
+- 🗣️ **Kannada AI:** Native multilingual intelligence supporting natural queries in both **Kannada (ಕನ್ನಡ)** and **English**, delivering explanations in the user's preferred language.
+- ⚡ **High Performance Engine (Handles 1465 rows in 3.45 sec):** Pandas-first architecture with pre-computed summaries, in-memory caching, and compact AI prompt payload guarantees lightning-fast answers even on large datasets.
+- 📊 **Auto Charts with Plotly:** Dynamic, interactive charts (bar, line, pie) with auto-shortened category labels, percentage breakdown tags, and full details on hover.
+- 💬 **WhatsApp Daily Report:** Automated end-of-day sales snapshots and performance summaries directly to WhatsApp *(Roadmap)*.
+- 📄 **PDF Download:** One-click export for executive-ready analytics reports and visual dashboards *(Roadmap)*.
 
 ---
 
@@ -31,15 +33,14 @@ Small business owners and local shopkeepers across Tier-2 and rural India mainta
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Backend** | Python, FastAPI, Pandas |
-| **Frontend** | React |
-| **AI / Multimodal** | Google Gemini API |
+| **Backend** | Python, FastAPI, Pandas, openpyxl |
+| **Frontend** | HTML5, Tailwind CSS, Plotly.js |
+| **AI / Multimodal** | Google Gemini Vision & Flash API (gemini-2.5-flash / gemini-3.1-flash-lite) |
 | **Data Visualization** | Plotly |
 
 ---
 
 ## 🚦 Project Status
 
-- **Current Status:** 🚧 MVP in Progress
+- **Current Status:** 🚀 Phase 2 (Photo to Excel & High-Performance Pandas Engine) Complete
 - **Milestone:** Developed for the **CloudCosmos Hiring Drive**
-

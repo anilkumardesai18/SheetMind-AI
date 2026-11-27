@@ -37,6 +37,7 @@
       </div>
 
       <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" class="sr-only" />
+      <input id="photoInput" type="file" accept="image/*" capture="environment" class="sr-only" />
       <label
         id="dropZone"
         for="fileInput"
@@ -49,7 +50,75 @@
         <p class="text-xs text-slate-500 mt-1">Or drag and drop your shop ledger here</p>
       </label>
 
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <button
+          id="photoToExcelBtn"
+          type="button"
+          class="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-600 text-white font-medium text-sm px-4 py-2.5 rounded-xl transition shadow-sm"
+        >
+          <span>📸 Photo to Excel</span>
+        </button>
+        <span class="text-xs text-slate-500">Snap or upload a handwritten bill (English / ಕನ್ನಡ)</span>
+      </div>
+
       <div id="uploadStatus" class="hidden mt-3 text-sm rounded-lg px-3 py-2"></div>
+
+      <!-- Photo-to-Excel Editable Table -->
+      <div id="photoEditorSection" class="hidden mt-4 space-y-3 border border-amber-200 bg-amber-50/40 rounded-xl p-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-semibold text-slate-900">Extracted Bill Table (Editable)</h3>
+            <p class="text-xs text-slate-500">Fix any handwriting OCR typos, then save as Excel to ask AI.</p>
+          </div>
+          <button
+            id="addPhotoRowBtn"
+            type="button"
+            class="text-xs bg-white hover:bg-slate-100 text-slate-700 font-medium px-3 py-1.5 rounded-lg border border-slate-300 transition"
+          >
+            + Add Row
+          </button>
+        </div>
+
+        <div class="overflow-x-auto border border-slate-200 rounded-lg bg-white">
+          <table class="min-w-full text-xs text-left">
+            <thead class="bg-slate-100 text-slate-700">
+              <tr>
+                <th class="px-2.5 py-2 font-semibold border-b border-slate-200">Date</th>
+                <th class="px-2.5 py-2 font-semibold border-b border-slate-200">Item</th>
+                <th class="px-2.5 py-2 font-semibold border-b border-slate-200 w-20">Qty</th>
+                <th class="px-2.5 py-2 font-semibold border-b border-slate-200 w-24">Price</th>
+                <th class="px-2 py-2 font-semibold border-b border-slate-200 w-10 text-center">Del</th>
+              </tr>
+            </thead>
+            <tbody id="photoTableBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+          <input
+            id="photoExcelFilename"
+            type="text"
+            value="handwritten_bill.xlsx"
+            placeholder="bill_name.xlsx"
+            class="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+          <button
+            id="saveExcelBtn"
+            type="button"
+            class="bg-teal-700 hover:bg-teal-800 text-white font-medium text-xs px-4 py-2 rounded-lg transition"
+          >
+            💾 Save as Excel
+          </button>
+          <a
+            id="downloadExcelLink"
+            href="#"
+            target="_blank"
+            class="hidden text-center bg-slate-800 hover:bg-slate-900 text-white font-medium text-xs px-4 py-2 rounded-lg transition"
+          >
+            ⬇️ Download .xlsx
+          </a>
+        </div>
+      </div>
 
       <!-- Columns & Preview -->
       <div id="preview" class="hidden mt-4 space-y-3">
@@ -249,7 +318,7 @@
       }
     }
 
-    function appendMessage(role, text, isError = false) {
+    function appendMessage(role, text, isError = false, timingText = "") {
       const wrapper = document.createElement("div");
       wrapper.className = role === "user" ? "flex justify-end" : "flex justify-start";
 
@@ -261,7 +330,17 @@
           ? "bg-rose-50 text-rose-700 border border-rose-200 text-sm px-4 py-2.5 rounded-2xl rounded-bl-sm max-w-[90%]"
           : "bg-slate-100 text-slate-800 text-sm px-4 py-2.5 rounded-2xl rounded-bl-sm max-w-[90%] whitespace-pre-wrap";
 
-      bubble.textContent = text;
+      const textEl = document.createElement("div");
+      textEl.textContent = text;
+      bubble.appendChild(textEl);
+
+      if (timingText) {
+        const metaEl = document.createElement("div");
+        metaEl.className = "text-[11px] text-slate-400 mt-1.5";
+        metaEl.textContent = timingText;
+        bubble.appendChild(metaEl);
+      }
+
       wrapper.appendChild(bubble);
       chatHistory.appendChild(wrapper);
       chatHistory.scrollTop = chatHistory.scrollHeight;
@@ -301,7 +380,8 @@
       askBtn.disabled = true;
       askBtn.textContent = "Thinking...";
 
-      const loadingEl = appendMessage("assistant", "⏳ Analyzing your data (usually takes a few seconds)...");
+      const startTime = performance.now();
+      const loadingEl = appendMessage("assistant", "Calculating with Pandas... Asking AI to explain...");
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 30000);
 
@@ -322,7 +402,8 @@
           throw new Error(data.detail || "Failed to analyze question.");
         }
 
-        appendMessage("assistant", data.answer);
+        const seconds = data.elapsed_seconds ?? ((performance.now() - startTime) / 1000).toFixed(2);
+        appendMessage("assistant", data.answer, false, `Answered in ${seconds} seconds`);
         renderChart(data.chart_type, data.data);
       } catch (err) {
         loadingEl.remove();
@@ -389,6 +470,129 @@
         submitQuestion(btn.textContent.trim());
       });
     });
+
+    const photoInput = document.getElementById("photoInput");
+    const photoToExcelBtn = document.getElementById("photoToExcelBtn");
+    const photoEditorSection = document.getElementById("photoEditorSection");
+    const photoTableBody = document.getElementById("photoTableBody");
+    const addPhotoRowBtn = document.getElementById("addPhotoRowBtn");
+    const photoExcelFilename = document.getElementById("photoExcelFilename");
+    const saveExcelBtn = document.getElementById("saveExcelBtn");
+    const downloadExcelLink = document.getElementById("downloadExcelLink");
+
+    function createPhotoRow(row = { Date: "", Item: "", Qty: 1, Price: 0 }) {
+      const tr = document.createElement("tr");
+      tr.className = "hover:bg-slate-50";
+      tr.innerHTML = `
+        <td class="p-1.5"><input type="text" data-col="Date" value="${escapeHtml(row.Date ?? "")}" placeholder="YYYY-MM-DD" class="w-full rounded border border-slate-200 px-2 py-1 text-xs" /></td>
+        <td class="p-1.5"><input type="text" data-col="Item" value="${escapeHtml(row.Item ?? "")}" placeholder="Item name" class="w-full rounded border border-slate-200 px-2 py-1 text-xs" /></td>
+        <td class="p-1.5"><input type="number" step="any" data-col="Qty" value="${escapeHtml(row.Qty ?? 1)}" class="w-full rounded border border-slate-200 px-2 py-1 text-xs" /></td>
+        <td class="p-1.5"><input type="number" step="any" data-col="Price" value="${escapeHtml(row.Price ?? 0)}" class="w-full rounded border border-slate-200 px-2 py-1 text-xs" /></td>
+        <td class="p-1.5 text-center"><button type="button" class="del-row-btn text-rose-600 hover:text-rose-800 font-bold px-1.5 py-0.5">✕</button></td>
+      `;
+      tr.querySelector(".del-row-btn").addEventListener("click", () => tr.remove());
+      photoTableBody.appendChild(tr);
+    }
+
+    async function handlePhotoUpload(file) {
+      if (!file) return;
+      showUploadMessage(`📸 Reading handwritten bill "${file.name}" with Gemini Vision...`);
+      photoToExcelBtn.disabled = true;
+      photoToExcelBtn.textContent = "Reading bill...";
+      downloadExcelLink.classList.add("hidden");
+
+      const formData = new FormData();
+      formData.append("file", file);
+
+      try {
+        const res = await fetch(`${API_BASE}/photo-to-excel`, {
+          method: "POST",
+          body: formData,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Could not extract table from photo.");
+        }
+
+        photoTableBody.innerHTML = "";
+        const rows = Array.isArray(data.rows) && data.rows.length ? data.rows : [{ Date: "", Item: "", Qty: 1, Price: 0 }];
+        rows.forEach(createPhotoRow);
+        photoEditorSection.classList.remove("hidden");
+        showUploadMessage(`Extracted ${rows.length} row(s). Review/edit below and click "Save as Excel".`);
+      } catch (err) {
+        const errMsg = err.message || "Photo OCR failed.";
+        showUploadMessage(errMsg, true);
+        alert(`Photo to Excel failed: ${errMsg}`);
+      } finally {
+        photoToExcelBtn.disabled = false;
+        photoToExcelBtn.textContent = "📸 Photo to Excel";
+        photoInput.value = "";
+      }
+    }
+
+    async function handleSaveExcel() {
+      const trs = Array.from(photoTableBody.querySelectorAll("tr"));
+      if (trs.length === 0) {
+        alert("Please add at least one row before saving.");
+        return;
+      }
+
+      const rows = trs.map((tr) => ({
+        Date: tr.querySelector('[data-col="Date"]').value.trim(),
+        Item: tr.querySelector('[data-col="Item"]').value.trim(),
+        Qty: Number(tr.querySelector('[data-col="Qty"]').value) || 0,
+        Price: Number(tr.querySelector('[data-col="Price"]').value) || 0,
+      }));
+
+      const filename = photoExcelFilename.value.trim() || "handwritten_bill.xlsx";
+      saveExcelBtn.disabled = true;
+      saveExcelBtn.textContent = "Saving...";
+
+      try {
+        const res = await fetch(`${API_BASE}/save-excel`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename, rows }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Failed to save Excel file.");
+        }
+
+        currentFilename = data.filename;
+        showUploadMessage(`Saved "${data.filename}" (${data.shape.rows} rows)! Ask AI about it below.`);
+        renderPreview(data);
+
+        downloadExcelLink.href = `${API_BASE}/download/${encodeURIComponent(data.filename)}`;
+        downloadExcelLink.classList.remove("hidden");
+
+        questionInput.disabled = false;
+        askBtn.disabled = false;
+        chatHistory.innerHTML = "";
+        appendMessage("assistant", `Saved ${data.filename} (${data.shape.rows} rows). Ask me anything in English or ಕನ್ನಡ!`);
+      } catch (err) {
+        showUploadMessage(err.message || "Failed to save Excel.", true);
+        alert(`Save failed: ${err.message}`);
+      } finally {
+        saveExcelBtn.disabled = false;
+        saveExcelBtn.textContent = "💾 Save as Excel";
+      }
+    }
+
+    photoToExcelBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      photoInput.click();
+    });
+
+    photoInput.addEventListener("change", (e) => {
+      e.preventDefault();
+      if (e.target.files.length > 0) {
+        handlePhotoUpload(e.target.files[0]);
+      }
+    });
+
+    addPhotoRowBtn.addEventListener("click", () => createPhotoRow());
+    saveExcelBtn.addEventListener("click", handleSaveExcel);
 
     checkBackend();
   </script>
