@@ -35,13 +35,20 @@ venv.bak/
 .env.local
 .env.*.local
 *.env
+backend/.env
+
+# Node & Frontend
+node_modules/
+frontend/dist/
+frontend/node_modules/
 
 # Uploads & Temporary Data
 uploads/
-backend/uploads/
+backend/uploads/*
 *.csv
 *.xlsx
 *.xls
+backup-old-html-28Nov.zip
 
 # IDE & Editor settings
 .vscode/
@@ -52,4 +59,3 @@ backend/uploads/
 # OS files
 .DS_Store
 Thumbs.db
-

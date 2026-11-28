@@ -29,6 +29,24 @@ Small business owners and local shopkeepers across Tier-2 and rural India mainta
 
 ---
 
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    UI["📱 Shopkeeper Phone / Web UI\n(Tailwind CSS + Plotly.js)"]
+    API["⚡ FastAPI Backend\n(Pandas-First Engine)"]
+    SB[("🗄️ Supabase Cloud\nPostgreSQL (uploads, chat_history, photo_bills)\n+ Storage (sheetmind-files)")]
+    AI["🤖 Google Gemini AI\nVision OCR (2.5 Flash)\n& Kannada/English Explanations"]
+
+    UI -->|"Excel / CSV / Bill Photo\n& Question (EN / ಕನ್ನಡ)"| API
+    API -->|"Save File & Metadata\nFetch History"| SB
+    API -->|"Summary + Pandas Result\nor Bill Image"| AI
+    AI -->|"Bilingual Answer\n& Extracted Table"| API
+    API -->|"Answer + Plotly Chart\n+ file_url (<8s)"| UI
+```
+
+---
+
 ## 🛠️ Tech Stack
 
 | Layer | Technologies |

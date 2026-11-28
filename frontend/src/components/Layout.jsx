@@ -1,0 +1,231 @@
+import React from "react";
+import { Link, useLocation } from "react-router-dom";
+import {
+  BarChart2,
+  Bell,
+  Camera,
+  FileSpreadsheet,
+  FileText,
+  Folder,
+  HelpCircle,
+  House,
+  Settings,
+  Store,
+  Sun,
+} from "lucide-react";
+import { useApp } from "../context/AppContext";
+import LanguageToggle from "./LanguageToggle";
+import FloatingAI from "./FloatingAI";
+
+export default function Layout({ titleKey = "welcome_title", subKey = "welcome_sub", children }) {
+  const { pathname } = useLocation();
+  const { files, chats, dbConnected, toggleTheme, showToast, toasts, t } = useApp();
+
+  const isActive = (path) => pathname === path;
+
+  const navCls = (path) =>
+    isActive(path)
+      ? "w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#147A55] text-white font-medium text-sm shadow-sm transition"
+      : "w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-white/85 hover:bg-white/10 hover:text-white text-sm transition";
+
+  const mobCls = (path) =>
+    isActive(path)
+      ? "flex flex-col items-center justify-center gap-1 text-[#0B3D2E] font-bold active:scale-90 transition-transform"
+      : "flex flex-col items-center justify-center gap-1 text-[#8A8A8A] active:scale-90 transition-transform";
+
+  return (
+    <div className="min-h-screen flex">
+      {/* Desktop Sidebar (#0B3D2E) */}
+      <aside className="hidden md:flex bg-[#0B3D2E] text-white md:w-64 shrink-0 min-h-screen sticky top-0 h-screen flex-col justify-between z-30 select-none">
+        <div>
+          <Link to="/" className="px-5 py-5 flex items-center gap-3 border-b border-white/10">
+            <div className="w-10 h-10 rounded-xl bg-[#0E5A3E] border border-emerald-400/30 flex items-center justify-center shrink-0 shadow-sm text-emerald-300">
+              <FileSpreadsheet size={22} />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold tracking-tight leading-tight text-white">SheetMind-AI</h1>
+              <p className="text-[11px] text-emerald-200/80">{t("brand_subtitle")}</p>
+            </div>
+          </Link>
+
+          <nav className="px-3 py-4 space-y-1.5">
+            <Link to="/" className={navCls("/")}>
+              <span className="flex items-center gap-3">
+                <House size={22} />
+                <span>{t("nav_home")}</span>
+              </span>
+            </Link>
+
+            <Link to="/insights" className={navCls("/insights")}>
+              <span className="flex items-center gap-3">
+                <FileText size={22} />
+                <span>{t("nav_reports")}</span>
+              </span>
+              <span className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 text-[11px] font-semibold rounded-full bg-emerald-500/25 text-emerald-200">
+                {chats.length}
+              </span>
+            </Link>
+
+            <Link to="/files" className={navCls("/files")}>
+              <span className="flex items-center gap-3">
+                <Folder size={22} />
+                <span>{t("nav_files")}</span>
+              </span>
+              <span className="inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 text-[11px] font-semibold rounded-full bg-emerald-500/25 text-emerald-200">
+                {files.length}
+              </span>
+            </Link>
+
+            <Link to="/snap" className={navCls("/snap")}>
+              <span className="flex items-center gap-3">
+                <Camera size={22} />
+                <span>{t("nav_snap")}</span>
+              </span>
+            </Link>
+
+            <Link to="/profile" className={navCls("/profile")}>
+              <span className="flex items-center gap-3">
+                <Settings size={22} />
+                <span>{t("nav_settings")}</span>
+              </span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => showToast("Help & Support: Coming in Phase 3")}
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-white/85 hover:bg-white/10 hover:text-white text-sm transition"
+            >
+              <HelpCircle size={22} />
+              <span>{t("nav_help")}</span>
+            </button>
+          </nav>
+        </div>
+
+        <div className="px-3 pb-4 space-y-3">
+          <div className="rounded-2xl bg-[#0E5A3E]/90 border border-emerald-400/20 p-3.5 text-center space-y-2">
+            <p className="text-xs font-bold text-white leading-snug">{t("karnataka_title")}</p>
+            <p className="text-[11px] text-emerald-100/85">{t("karnataka_sub")}</p>
+            <div className="pt-1">
+              <span
+                className={`inline-block text-[10px] font-semibold px-2.5 py-1 rounded-full ${
+                  dbConnected ? "bg-amber-400 text-[#0B3D2E]" : "bg-rose-400 text-white"
+                }`}
+              >
+                {dbConnected ? "DB Connected" : "DB Offline"}
+              </span>
+            </div>
+          </div>
+
+          <Link to="/profile" className="flex items-center gap-2.5 px-2 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 transition">
+            <img src="/assets/shopkeeper.png" alt="Anil Kumar" className="w-9 h-9 rounded-full object-cover object-top border border-amber-300 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-white truncate">Anil Kumar</p>
+              <p className="text-[11px] text-emerald-200/75 truncate">{t("user_role")}</p>
+            </div>
+          </Link>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="px-3 sm:px-7 pt-4 pb-2 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center text-[#0B3D2E] shadow-sm shrink-0">
+              <Store size={22} />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-xl font-bold text-[#152920] leading-tight truncate">{t(titleKey)}</h2>
+              <p className="text-xs sm:text-sm text-slate-600 truncate">{t(subKey)}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <LanguageToggle />
+            <button
+              type="button"
+              onClick={() => showToast("2 new insights ready! Upload a sheet or ask a question.")}
+              title="Notifications"
+              className="relative w-9 h-9 rounded-full bg-white border border-amber-200/80 shadow-sm flex items-center justify-center text-slate-700 hover:bg-amber-50 transition"
+            >
+              <Bell size={20} />
+              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">2</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title="Theme"
+              className="w-9 h-9 rounded-full bg-white border border-amber-200/80 shadow-sm flex items-center justify-center text-slate-700 hover:bg-amber-50 transition"
+            >
+              <Sun size={20} />
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 px-3 sm:px-7 py-3 space-y-5 max-w-[1320px] w-full mx-auto pb-[100px] md:pb-6">
+          {children}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Navigation */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 h-[76px] z-40 select-none" aria-label="Mobile navigation">
+        <div className="relative w-full h-full">
+          <svg viewBox="0 0 390 76" preserveAspectRatio="none" className="w-full h-full drop-shadow-[0_-6px_18px_rgba(11,61,46,0.12)]">
+            <path d="M0,24 Q0,0 24,0 L144,0 C156,0 162,28 195,28 C228,28 234,0 246,0 L366,0 Q390,0 390,24 L390,76 L0,76 Z" fill="#FFF8E7" stroke="#F3E5C3" strokeWidth="1" />
+          </svg>
+          <div className="absolute inset-0 grid grid-cols-5 items-center h-full px-1">
+            <Link to="/" className={mobCls("/")}>
+              <House size={24} />
+              <span className="text-[11px] leading-none">{t("mob_home")}</span>
+            </Link>
+            <Link to="/files" className={mobCls("/files")}>
+              <Folder size={24} />
+              <span className="text-[11px] leading-none">{t("mob_files")}</span>
+            </Link>
+            <div className="relative flex flex-col items-center justify-center h-full">
+              <Link to="/snap" className="absolute -top-7 flex flex-col items-center active:scale-90 transition-transform" aria-label="Snap Bill">
+                <span className="w-16 h-16 rounded-full bg-[#0E5A3E] text-white flex items-center justify-center shadow-[0_8px_20px_rgba(14,90,62,0.4)] border-4 border-[#FFF8E7]">
+                  <Camera size={28} />
+                </span>
+                <span className="-mt-2 bg-white text-[#0B3D2E] text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm border border-amber-200/80 whitespace-nowrap">
+                  {t("mob_snap")}
+                </span>
+              </Link>
+            </div>
+            <Link to="/insights" className={mobCls("/insights")}>
+              <BarChart2 size={24} />
+              <span className="text-[11px] leading-none">{t("mob_insights")}</span>
+            </Link>
+            <Link to="/profile" className={mobCls("/profile")}>
+              <img
+                src="/assets/shopkeeper.png"
+                alt="Anil Kumar"
+                className={`w-6 h-6 rounded-full object-cover object-top border ${
+                  isActive("/profile") ? "border-[#0E5A3E] ring-2 ring-[#0E5A3E]/30" : "border-amber-300"
+                }`}
+              />
+              <span className="text-[11px] leading-none">{t("mob_profile")}</span>
+            </Link>
+          </div>
+        </div>
+      </nav>
+
+      {/* Floating AI Chat Popup */}
+      <FloatingAI />
+
+      {/* Toast Container */}
+      <div className="fixed bottom-28 md:bottom-6 right-5 z-[1050] space-y-2 pointer-events-none">
+        {toasts.map((item) => (
+          <div
+            key={item.id}
+            className={`pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs sm:text-sm font-medium text-white ${
+              item.isError ? "bg-rose-600" : "bg-[#0B3D2E] border border-emerald-400/30"
+            }`}
+          >
+            {item.message}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+

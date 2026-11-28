@@ -10,10 +10,19 @@ import google.generativeai as genai
 import pandas as pd
 import plotly.graph_objects as go
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+
+from supabase_client import (
+    delete_file_record,
+    fetch_history,
+    get_supabase_client,
+    save_chat_history,
+    save_upload_metadata,
+    upload_file_to_storage,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = BASE_DIR / "uploads"
@@ -86,6 +95,11 @@ BLOCKED_NAMES = {
 
 app = FastAPI(title="SheetMind-AI API", version="0.1.0")
 
+
+@app.on_event("startup")
+def on_startup() -> None:
+    get_supabase_client()
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -98,6 +112,7 @@ app.add_middleware(
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1, description="Question in English or Kannada")
     filename: str = Field(..., min_length=1, description="Uploaded filename")
+    language: str | None = Field(default=None, description="Optional UI language ('en' or 'kn')")
 
 
 def sanitize_filename(filename: str) -> str:
@@ -422,9 +437,73 @@ def parse_gemini_json(text: str) -> dict[str, Any]:
     return json.loads(cleaned)
 
 
+def compute_ui_insights(df: pd.DataFrame) -> dict[str, Any]:
+    """Compute real Sales Overview & Top Selling Items metrics for dashboard cards."""
+    numeric_cols = df.select_dtypes(include="number").columns.tolist()
+    cat_cols = df.select_dtypes(include=["object", "category", "string"]).columns.tolist()
+
+    if not numeric_cols:
+        return {"total_sales": None, "metric_name": "", "top_items": [], "trend": []}
+
+    target_num = next(
+        (c for c in numeric_cols if any(k in str(c).lower() for k in ("sale", "amount", "total", "rev", "price", "profit", "discounted"))),
+        numeric_cols[0],
+    )
+    series = pd.to_numeric(df[target_num], errors="coerce").dropna()
+    total_sales = round(float(series.sum()), 2) if not series.empty else 0.0
+
+    # Mini trend points (up to 8 buckets)
+    trend: list[float] = []
+    if len(series) > 0:
+        n_buckets = min(8, len(series))
+        step = max(1, len(series) // n_buckets)
+        for idx in range(0, len(series), step):
+            chunk = series.iloc[idx : idx + step]
+            trend.append(round(float(chunk.mean()), 2))
+            if len(trend) >= 8:
+                break
+
+    top_items: list[dict[str, Any]] = []
+    if cat_cols:
+        target_cat = next(
+            (c for c in cat_cols if any(k in str(c).lower() for k in ("item", "product", "name", "category", "shop"))),
+            cat_cols[0],
+        )
+        grouped = (
+            df.groupby(target_cat, dropna=True)[target_num]
+            .sum()
+            .sort_values(ascending=False)
+            .head(3)
+        )
+        denom = float(series.sum()) if float(series.sum()) > 0 else float(grouped.sum())
+        for k, v in grouped.items():
+            val = float(v)
+            pct = round((val / denom) * 100, 1) if denom > 0 else 0.0
+            top_items.append(
+                {
+                    "name": shorten_category_label(k, max_len=20),
+                    "full_name": str(k),
+                    "value": round(val, 2),
+                    "percent": pct,
+                }
+            )
+
+    return {
+        "total_sales": total_sales,
+        "metric_name": str(target_num),
+        "top_items": top_items,
+        "trend": trend,
+    }
+
+
 @app.get("/")
 def health_check() -> dict[str, str]:
     return {"status": "SheetMind-AI is running"}
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok", "service": "SheetMind-AI"}
 
 
 @app.post("/upload")
@@ -460,12 +539,34 @@ async def upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
     DATAFRAME_CACHE[safe_name] = df
     SUMMARY_CACHE[safe_name] = compute_dataset_summary(df)
     preview_rows = json.loads(df.head(5).to_json(orient="records", date_format="iso"))
+    col_names = [str(col) for col in df.columns]
+
+    insights = compute_ui_insights(df)
+    file_url = upload_file_to_storage(
+        filename=safe_name,
+        contents=contents,
+        content_type=file.content_type or "application/octet-stream",
+    )
+    upload_row = save_upload_metadata(
+        filename=safe_name,
+        file_url=file_url,
+        columns=col_names,
+        row_count=int(df.shape[0]),
+        col_count=int(df.shape[1]),
+        summary_json=insights,
+    )
+    file_id = str((upload_row or {}).get("id") or safe_name)
 
     return {
+        "file_id": file_id,
         "filename": safe_name,
-        "columns": [str(col) for col in df.columns],
+        "columns": col_names,
+        "rows": int(df.shape[0]),
         "first_5_rows": preview_rows,
         "shape": {"rows": int(df.shape[0]), "columns": int(df.shape[1])},
+        "file_url": file_url,
+        "supabase_saved": upload_row is not None,
+        "summary_json": insights,
     }
 
 
@@ -484,13 +585,23 @@ def ask_question(payload: AskRequest) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=f"File '{safe_name}' not found. Upload it first.")
 
     start_time = time.perf_counter()
+    has_kannada_chars = bool(re.search(r"[\u0C80-\u0CFF]", payload.question))
+    detected_lang = "kn" if (has_kannada_chars or payload.language == "kn") else "en"
+    lang_instruction = (
+        "Answer ONLY in Kannada (ಕನ್ನಡ) using simple, short sentences."
+        if detected_lang == "kn"
+        else "Answer in clear, concise English."
+    )
+
     df, summary = get_cached_dataframe_and_summary(safe_name, file_path)
     summary_text = format_cached_summary_for_prompt(summary)
     pandas_first = try_pandas_first(df, payload.question)
 
     if pandas_first is not None:
         result_json = json.dumps(pandas_first["pandas_result"], ensure_ascii=False)[:1000]
-        prompt = f"""You are SheetMind-AI for Tier-2 Indian shopkeepers.
+        prompt = f"""You are SheetMind-AI for Karnataka shopkeeper. If user asks in Kannada, answer ONLY in Kannada (simple, short sentences). If English, answer in English. Always include numbers from data, suggest 1 business tip.
+{lang_instruction}
+
 Cached Dataset Summary:
 {summary_text}
 
@@ -499,18 +610,19 @@ Pandas Computed Result (max 10 rows):
 
 Question: "{payload.question[:300]}"
 
-Explain the Pandas Computed Result clearly and concisely in the SAME language as the Question (English if English, Kannada if Kannada).
 Return ONLY valid JSON: {{"answer": "..."}}
 """
     else:
-        prompt = f"""You are SheetMind-AI, a fast data analyst for Tier-2 Indian shopkeepers.
+        prompt = f"""You are SheetMind-AI for Karnataka shopkeeper. If user asks in Kannada, answer ONLY in Kannada (simple, short sentences). If English, answer in English. Always include numbers from data, suggest 1 business tip.
+{lang_instruction}
+
 Cached Dataset Summary (NOT full data):
 {summary_text}
 
 Question: "{payload.question[:300]}"
 
 Return ONLY valid JSON:
-- "pandas_code": Safe Pandas code using `df` and `pd` (no imports/I/O) assigning `answer` (strictly in the SAME language as the Question: English if English, Kannada if Kannada) and `chart_data` (`None` or {{"x":[...],"y":[...]}} for bar/line or {{"labels":[...],"values":[...]}} for pie, max 10 rows/items).
+- "pandas_code": Safe Pandas code using `df` and `pd` (no imports/I/O) assigning `answer` ({lang_instruction}) and `chart_data` (`None` or {{"x":[...],"y":[...]}} for bar/line or {{"labels":[...],"values":[...]}} for pie, max 10 rows/items).
 - "chart_type": "bar" | "line" | "pie" | "none"
 - "chart_title": short title in question's language
 - "x_label": short label or ""
@@ -523,7 +635,7 @@ Return ONLY valid JSON:
     genai.configure(api_key=api_key, transport="rest")
     ai_plan = None
     last_exc: Exception | None = None
-    for model_name in ("gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"):
+    for model_name in ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"):
         try:
             model = genai.GenerativeModel(
                 model_name,
@@ -580,13 +692,114 @@ Return ONLY valid JSON:
     )
 
     elapsed_seconds = round(time.perf_counter() - start_time, 2)
+    final_chart_type = chart_type if plotly_payload else "none"
+
+    save_chat_history(
+        filename=safe_name,
+        question=payload.question,
+        answer=answer,
+        chart_type=final_chart_type,
+        language=detected_lang,
+    )
 
     return {
         "answer": answer,
-        "chart_type": chart_type if plotly_payload else "none",
+        "language": detected_lang,
+        "chart_type": final_chart_type,
         "data": plotly_payload,
         "elapsed_seconds": elapsed_seconds,
     }
+
+
+@app.post("/voice-ask")
+async def voice_ask(
+    audio: UploadFile = File(...),
+    filename: str = Form(...),
+    language: str = Form("en"),
+) -> dict[str, Any]:
+    """Transcribe an audio question (Kannada or English) and answer via /ask logic."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key or api_key == "your_google_gemini_api_key_here":
+        raise HTTPException(status_code=500, detail="GEMINI_API_KEY is not configured.")
+
+    audio_bytes = await audio.read()
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
+
+    mime_type = audio.content_type or "audio/webm"
+    genai.configure(api_key=api_key, transport="rest")
+    transcript = ""
+    last_exc: Exception | None = None
+    lang_hint = "Transcribe strictly in Kannada script (ಕನ್ನಡ)." if language == "kn" else "Transcribe in English (or Kannada script if spoken in Kannada)."
+
+    for model_name in ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"):
+        try:
+            model = genai.GenerativeModel(
+                model_name,
+                generation_config={"response_mime_type": "application/json"},
+            )
+            resp = model.generate_content(
+                [
+                    f'Transcribe this shopkeeper audio question accurately. {lang_hint} Return ONLY JSON: {{"transcript": "..."}}',
+                    {"mime_type": mime_type, "data": audio_bytes},
+                ],
+                request_options={"timeout": GEMINI_TIMEOUT_SECONDS},
+            )
+            parsed = parse_gemini_json(resp.text)
+            transcript = str(parsed.get("transcript") or "").strip()
+            if transcript:
+                break
+        except Exception as exc:
+            last_exc = exc
+
+    if not transcript:
+        raise HTTPException(status_code=502, detail=f"Voice transcription failed: {last_exc}")
+
+    ask_res = ask_question(AskRequest(question=transcript, filename=filename))
+    return {
+        "transcript": transcript,
+        "answer": ask_res["answer"],
+        "language": ask_res["language"],
+        "chart_type": ask_res["chart_type"],
+        "data": ask_res["data"],
+        "elapsed_seconds": ask_res["elapsed_seconds"],
+    }
+
+
+@app.get("/history")
+def get_history(limit: int = 50) -> dict[str, Any]:
+    """Return past uploads and chat Q&A history from Supabase (sorted newest first)."""
+    data = fetch_history(limit=limit)
+    uploads = []
+    for u in data.get("uploads", []):
+        item = dict(u)
+        item["file_id"] = str(u.get("id") or u.get("filename") or "")
+        item["rows"] = u.get("rows_count")
+        summary = u.get("summary_json") if isinstance(u.get("summary_json"), dict) else {}
+        item["columns"] = summary.get("columns", [])
+        uploads.append(item)
+    data["uploads"] = uploads
+    return data
+
+
+@app.delete("/files/{file_id}")
+def delete_file(file_id: str) -> dict[str, Any]:
+    """Delete file metadata, Storage object, and related chat history."""
+    result = delete_file_record(file_id)
+    if not result.get("deleted"):
+        err = result.get("error", "File not found.")
+        status = 404 if "not found" in err.lower() else 500
+        raise HTTPException(status_code=status, detail=err)
+
+    fname = result.get("filename")
+    if fname:
+        DATAFRAME_CACHE.pop(fname, None)
+        SUMMARY_CACHE.pop(fname, None)
+        local_path = (UPLOAD_DIR / sanitize_filename(fname)).resolve()
+        if local_path.parent == UPLOAD_DIR.resolve() and local_path.exists():
+            local_path.unlink(missing_ok=True)
+
+    return {"deleted": True, "id": file_id, "filename": fname}
 
 
 class SaveExcelRequest(BaseModel):
@@ -623,21 +836,22 @@ async def photo_to_excel(file: UploadFile = File(...)) -> dict[str, Any]:
     vision_prompt = """You are an OCR assistant for Indian shopkeepers.
 Read this photo of a handwritten or printed bill / khata register (it may be in English, Kannada / ಕನ್ನಡ, or mixed).
 Extract every line item into a JSON object with a "rows" array.
-Each row MUST have exactly these 4 keys:
-- "Date": date string if visible (e.g. "2026-11-27" or as written), or "" if not shown
-- "Item": item/product name (keep Kannada text if written in Kannada, or English if in English)
+Each row MUST have these keys:
+- "Item Name": item/product name (keep Kannada text if written in Kannada, or English if in English)
 - "Qty": numeric quantity (default 1 if not shown)
-- "Price": numeric total or unit price (number only, no currency symbol)
+- "Price": numeric unit price (number only, no currency symbol)
+- "Total": numeric line total (Qty * Price if not explicitly shown)
+- "Date": date string if visible, or "" if not shown
 
-Return ONLY valid JSON: {"rows": [{"Date": "...", "Item": "...", "Qty": 1, "Price": 100}]}
+Return ONLY valid JSON: {"rows": [{"Item Name": "...", "Qty": 1, "Price": 100, "Total": 100, "Date": ""}]}
 """
 
     genai.configure(api_key=api_key, transport="rest")
     extracted = None
     last_exc: Exception | None = None
-    used_model = "gemini-2.5-flash"
+    used_model = "gemini-3.1-flash-lite"
 
-    for model_name in ("gemini-2.5-flash", "gemini-3.1-flash-lite"):
+    for model_name in ("gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-3.8-flash"):
         try:
             model = genai.GenerativeModel(
                 model_name,
@@ -657,29 +871,117 @@ Return ONLY valid JSON: {"rows": [{"Date": "...", "Item": "...", "Qty": 1, "Pric
             last_exc = exc
 
     if extracted is None:
-        raise HTTPException(status_code=502, detail=f"Gemini Vision API error: {last_exc}") from last_exc
+        raw_image_url = upload_file_to_storage(
+            filename=safe_name,
+            contents=image_bytes,
+            content_type=mime_type,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail=f"OCR failed ({last_exc}). Raw image saved to Supabase: {raw_image_url}",
+        ) from last_exc
 
     raw_rows = extracted.get("rows") if isinstance(extracted, dict) else extracted
     if not isinstance(raw_rows, list):
         raw_rows = []
 
-    normalized_rows = []
+    normalized_items = []
     for row in raw_rows:
         if not isinstance(row, dict):
             continue
-        normalized_rows.append(
+        qty = pd.to_numeric(row.get("Qty", row.get("qty", 1)), errors="coerce")
+        qty_val = float(qty) if pd.notna(qty) else 1.0
+        price = pd.to_numeric(row.get("Price", row.get("price", 0)), errors="coerce")
+        price_val = float(price) if pd.notna(price) else 0.0
+        total = pd.to_numeric(row.get("Total", row.get("total", qty_val * price_val)), errors="coerce")
+        total_val = float(total) if pd.notna(total) else round(qty_val * price_val, 2)
+        item_name = str(row.get("Item Name") or row.get("item_name") or row.get("Item") or "").strip()
+        if not item_name:
+            continue
+        normalized_items.append(
             {
-                "Date": str(row.get("Date") or ""),
-                "Item": str(row.get("Item") or ""),
-                "Qty": row.get("Qty", 1),
-                "Price": row.get("Price", 0),
+                "item_name": item_name,
+                "qty": qty_val,
+                "price": price_val,
+                "total": total_val,
             }
         )
 
     return {
-        "columns": ["Date", "Item", "Qty", "Price"],
-        "rows": normalized_rows,
+        "suggested_filename": f"bill_{Path(safe_name).stem}_{int(time.time())}.xlsx",
+        "extracted_items": normalized_items,
         "model_used": used_model,
+    }
+
+
+class OcrItem(BaseModel):
+    item_name: str = Field(..., min_length=1)
+    qty: float = Field(default=1, ge=0)
+    price: float = Field(default=0, ge=0)
+    total: float | None = None
+
+
+class SaveOcrExcelRequest(BaseModel):
+    filename: str = Field(default="handwritten_bill.xlsx", min_length=1)
+    items: list[OcrItem] = Field(..., min_length=1)
+
+
+@app.post("/save-ocr-excel")
+def save_ocr_excel(payload: SaveOcrExcelRequest) -> dict[str, Any]:
+    """Create .xlsx from edited OCR items, upload to Supabase Storage, and save in uploads table."""
+    safe_name = sanitize_filename(payload.filename)
+    if not safe_name.lower().endswith(".xlsx"):
+        safe_name = f"{Path(safe_name).stem}.xlsx"
+
+    dest_path = (UPLOAD_DIR / safe_name).resolve()
+    if dest_path.parent != UPLOAD_DIR.resolve():
+        raise HTTPException(status_code=400, detail="Invalid file path.")
+
+    rows = [
+        {
+            "Item Name": it.item_name.strip(),
+            "Qty": float(it.qty),
+            "Price": float(it.price),
+            "Total": float(it.total) if it.total is not None else round(float(it.qty) * float(it.price), 2),
+        }
+        for it in payload.items
+        if it.item_name.strip()
+    ]
+    if not rows:
+        raise HTTPException(status_code=400, detail="At least one item with a name is required.")
+
+    df = pd.DataFrame(rows)
+    df.to_excel(dest_path, index=False, engine="openpyxl")
+
+    DATAFRAME_CACHE[safe_name] = df
+    SUMMARY_CACHE[safe_name] = compute_dataset_summary(df)
+    col_names = [str(c) for c in df.columns]
+    insights = compute_ui_insights(df)
+    xlsx_bytes = dest_path.read_bytes()
+
+    file_url = upload_file_to_storage(
+        filename=safe_name,
+        contents=xlsx_bytes,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    upload_row = save_upload_metadata(
+        filename=safe_name,
+        file_url=file_url,
+        columns=col_names,
+        row_count=int(df.shape[0]),
+        col_count=int(df.shape[1]),
+        summary_json=insights,
+    )
+    file_id = str((upload_row or {}).get("id") or safe_name)
+
+    return {
+        "file_id": file_id,
+        "filename": safe_name,
+        "file_url": file_url,
+        "rows": int(df.shape[0]),
+        "columns": col_names,
+        "summary_json": insights,
+        "supabase_saved": upload_row is not None,
     }
 
 
@@ -703,12 +1005,34 @@ def save_excel(payload: SaveExcelRequest) -> dict[str, Any]:
     DATAFRAME_CACHE[safe_name] = df
     SUMMARY_CACHE[safe_name] = compute_dataset_summary(df)
     preview_rows = json.loads(df.head(5).to_json(orient="records", date_format="iso"))
+    col_names = [str(col) for col in df.columns]
+
+    insights = compute_ui_insights(df)
+    file_url = upload_file_to_storage(
+        filename=safe_name,
+        contents=contents,
+        content_type=file.content_type or "application/octet-stream",
+    )
+    upload_row = save_upload_metadata(
+        filename=safe_name,
+        file_url=file_url,
+        columns=col_names,
+        row_count=int(df.shape[0]),
+        col_count=int(df.shape[1]),
+        summary_json=insights,
+    )
+    file_id = str((upload_row or {}).get("id") or safe_name)
 
     return {
+        "file_id": file_id,
         "filename": safe_name,
-        "columns": [str(col) for col in df.columns],
+        "columns": col_names,
+        "rows": int(df.shape[0]),
         "first_5_rows": preview_rows,
         "shape": {"rows": int(df.shape[0]), "columns": int(df.shape[1])},
+        "file_url": file_url,
+        "supabase_saved": upload_row is not None,
+        "summary_json": insights,
     }
 
 
