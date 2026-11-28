@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { translate } from "../i18n";
 import { DEMO_DATASET } from "../data/demo";
 
-export const API_URL = "http://127.0.0.1:8000";
+export const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 
 const AppContext = createContext(null);
 
