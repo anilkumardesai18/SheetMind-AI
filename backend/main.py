@@ -109,6 +109,16 @@ app.add_middleware(
 )
 
 
+@app.api_route("/", methods=["GET", "HEAD"])
+def root() -> dict[str, str]:
+    return {"status": "ok", "service": "SheetMind-AI"}
+
+
+@app.api_route("/health", methods=["GET", "HEAD"])
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1, description="Question in English or Kannada")
     filename: str = Field(..., min_length=1, description="Uploaded filename")
@@ -494,16 +504,6 @@ def compute_ui_insights(df: pd.DataFrame) -> dict[str, Any]:
         "top_items": top_items,
         "trend": trend,
     }
-
-
-@app.get("/")
-def health_check() -> dict[str, str]:
-    return {"status": "SheetMind-AI is running"}
-
-
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "service": "SheetMind-AI"}
 
 
 @app.post("/upload")
