@@ -112,6 +112,9 @@ export function AppProvider({ children }) {
 
   const uploadFile = useCallback(
     async (file) => {
+      if (!accessToken) {
+        throw new Error("Please login to upload files.");
+      }
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch(`${API_URL}/upload`, {
@@ -126,7 +129,7 @@ export function AppProvider({ children }) {
       await refreshFiles();
       return data;
     },
-    [authHeaders, setActiveFileId, refreshFiles]
+    [accessToken, authHeaders, setActiveFileId, refreshFiles]
   );
 
   const deleteFile = useCallback(

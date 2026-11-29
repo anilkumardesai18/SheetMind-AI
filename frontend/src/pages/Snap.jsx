@@ -32,6 +32,10 @@ export default function Snap() {
 
   const handleConvert = async () => {
     if (!photoFile) return;
+    if (!accessToken) {
+      showToast("Please login first", true);
+      return;
+    }
     setExtracting(true);
     try {
       const fd = new FormData();
@@ -79,6 +83,10 @@ export default function Snap() {
   };
 
   const handleSave = async () => {
+    if (!accessToken) {
+      showToast("Please login first", true);
+      return;
+    }
     const clean = items.filter((it) => String(it.item_name || "").trim());
     if (clean.length === 0) {
       showToast("Please enter at least one item name", true);

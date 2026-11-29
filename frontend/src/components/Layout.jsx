@@ -20,12 +20,19 @@ import FloatingAI from "./FloatingAI";
 
 let hasPlayedShellIntro = false;
 
-export default function Layout({ titleKey = "welcome_title", subKey = "welcome_sub", children }) {
+export default function Layout({ titleKey = "welcome_title", subKey = "welcome_sub", subText, children }) {
   const { pathname } = useLocation();
   const { files, chats, dbConnected, toggleTheme, showToast, toasts, t } = useApp();
   const { user } = useAuth();
   const ownerName = user?.user_metadata?.owner_name || user?.email || "Shopkeeper";
   const shopSub = user?.user_metadata?.shop_name || t("user_role");
+  const userAddress = user?.user_metadata?.address || "";
+  const headerSub =
+    subText !== undefined
+      ? subText
+      : userAddress
+      ? `${userAddress} • ${t(subKey)}`
+      : t(subKey);
   const [animateShell] = useState(() => !hasPlayedShellIntro);
 
   useEffect(() => {
@@ -176,7 +183,7 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
             </div>
             <div className="min-w-0">
               <h2 className="text-base sm:text-xl font-bold text-[#152920] leading-tight truncate">{t(titleKey)}</h2>
-              <p className="text-xs sm:text-sm text-slate-600 truncate">{t(subKey)}</p>
+              <p className="text-xs sm:text-sm text-slate-600 truncate">{headerSub}</p>
             </div>
           </div>
 

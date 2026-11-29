@@ -597,7 +597,12 @@ async def upload_file(
         summary_json=insights,
         user_id=user_id,
     )
-    file_id = str((upload_row or {}).get("id") or safe_name)
+    if upload_row is None:
+        raise HTTPException(
+            status_code=500,
+            detail="Database insert failed. Upload metadata was not saved in database.",
+        )
+    file_id = str(upload_row.get("id") or safe_name)
 
     return {
         "file_id": file_id,
@@ -837,6 +842,7 @@ def get_history(
         item["columns"] = summary.get("columns", [])
         uploads.append(item)
     data["uploads"] = uploads
+    print(f"[DEBUG GET /history] user_id from token: {user_id}, files found: {len(uploads)}")
     return data
 
 
@@ -873,7 +879,10 @@ class SaveExcelRequest(BaseModel):
 
 
 @app.post("/photo-to-excel")
-async def photo_to_excel(file: UploadFile = File(...)) -> dict[str, Any]:
+async def photo_to_excel(
+    file: UploadFile = File(...),
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
     """Extract Date, Item, Qty, Price rows from a handwritten/printed bill image (English or Kannada)."""
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key or api_key == "your_google_gemini_api_key_here":
@@ -940,6 +949,7 @@ Return ONLY valid JSON: {"rows": [{"Item Name": "...", "Qty": 1, "Price": 100, "
             filename=safe_name,
             contents=image_bytes,
             content_type=mime_type,
+            user_id=user_id,
         )
         raise HTTPException(
             status_code=502,
@@ -1044,7 +1054,12 @@ def save_ocr_excel(
         summary_json=insights,
         user_id=user_id,
     )
-    file_id = str((upload_row or {}).get("id") or safe_name)
+    if upload_row is None:
+        raise HTTPException(
+            status_code=500,
+            detail="Database insert failed. Upload metadata was not saved in database.",
+        )
+    file_id = str(upload_row.get("id") or safe_name)
 
     return {
         "file_id": file_id,
@@ -1101,7 +1116,12 @@ def save_excel(
         summary_json=insights,
         user_id=user_id,
     )
-    file_id = str((upload_row or {}).get("id") or safe_name)
+    if upload_row is None:
+        raise HTTPException(
+            status_code=500,
+            detail="Database insert failed. Upload metadata was not saved in database.",
+        )
+    file_id = str(upload_row.get("id") or safe_name)
 
     return {
         "file_id": file_id,

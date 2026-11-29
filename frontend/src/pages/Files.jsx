@@ -23,6 +23,10 @@ export default function Files() {
     return undefined;
   }, [searchParams]);
 
+  useEffect(() => {
+    console.log("[Files.jsx] history response:", files);
+  }, [files]);
+
   const filtered = search.trim()
     ? files.filter((f) => String(f.filename || "").toLowerCase().includes(search.trim().toLowerCase()))
     : files;

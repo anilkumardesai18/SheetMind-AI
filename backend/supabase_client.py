@@ -69,9 +69,9 @@ def _insert_adaptive(client: Client, table_name: str, record: dict[str, Any]) ->
     while payload:
         try:
             res = client.table(table_name).insert(payload).execute()
-            row = res.data[0] if res.data else payload
+            row = res.data[0] if (res.data and len(res.data) > 0) else payload
             row_id = row.get("id", "unknown")
-            print(f"Saved to Supabase: {row_id}")
+            print(f"Saved to Supabase ({table_name}): {row_id}")
             return row
         except Exception as exc:
             msg = str(exc)
@@ -80,7 +80,7 @@ def _insert_adaptive(client: Client, table_name: str, record: dict[str, Any]) ->
                 missing_col = match.group(1)
                 payload.pop(missing_col, None)
                 continue
-            print(f"[Supabase {table_name} Insert Error] {exc}")
+            print(f"[Supabase {table_name} Insert Error] {repr(exc)}\n{traceback.format_exc()}")
             return None
     return None
 

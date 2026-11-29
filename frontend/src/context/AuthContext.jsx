@@ -90,13 +90,14 @@ export function AuthProvider({ children }) {
     if (error) throw error;
   }, []);
 
-  const updateProfileMetadata = useCallback(async ({ shop_name, owner_name, phone }) => {
+  const updateProfileMetadata = useCallback(async ({ shop_name, owner_name, phone, address }) => {
     if (!supabase) throw new Error("Supabase Auth is not configured.");
     const { data, error } = await supabase.auth.updateUser({
       data: {
-        shop_name: shop_name.trim(),
-        owner_name: owner_name.trim(),
-        phone: phone.trim(),
+        shop_name: (shop_name || "").trim(),
+        owner_name: (owner_name || "").trim(),
+        phone: (phone || "").trim(),
+        address: (address || "").trim(),
       },
     });
     if (error) throw error;
