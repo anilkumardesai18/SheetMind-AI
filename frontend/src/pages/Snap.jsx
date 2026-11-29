@@ -1,6 +1,6 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Camera, Folder, Trash2 } from "lucide-react";
+import { Camera, Folder, Trash2, X } from "lucide-react";
 import Layout from "../components/Layout";
 import { API_URL, useApp } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
@@ -10,6 +10,8 @@ export default function Snap() {
   const navigate = useNavigate();
   const cameraRef = useRef(null);
   const galleryRef = useRef(null);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
   const { lang, setActiveFileId, showToast, t } = useApp();
   const { accessToken } = useAuth();
   const { files, refetch } = useFiles();
@@ -22,6 +24,71 @@ export default function Snap() {
   const [showEditor, setShowEditor] = useState(false);
   const [filename, setFilename] = useState("handwritten_bill.xlsx");
   const [headerLang, setHeaderLang] = useState(lang);
+  const [cameraOpen, setCameraOpen] = useState(false);
+
+  const stopCamera = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    setCameraOpen(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (cameraOpen && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+    }
+  }, [cameraOpen]);
+
+  const openPhoneCamera = async () => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      cameraRef.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraOpen(true);
+    } catch (err) {
+      if (err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError") {
+        showToast("Camera permission denied. Please allow camera access in browser settings.", true);
+      } else {
+        cameraRef.current?.click();
+      }
+    }
+  };
+
+  const captureFromCamera = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const capturedFile = new File([blob], `bill_${Date.now()}.jpg`, { type: "image/jpeg" });
+        onSelectPhoto(capturedFile);
+        stopCamera();
+      },
+      "image/jpeg",
+      0.92
+    );
+  };
 
   const onSelectPhoto = (file) => {
     if (!file) return;
@@ -175,8 +242,8 @@ export default function Snap() {
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
-              onClick={() => cameraRef.current?.click()}
-              className="inline-flex items-center gap-2 bg-[#0E5A3E] hover:bg-[#0B3D2E] text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl shadow-sm transition"
+              onClick={openPhoneCamera}
+              className="md:hidden inline-flex items-center gap-2 bg-[#0E5A3E] hover:bg-[#0B3D2E] text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl shadow-sm transition"
             >
               <Camera size={18} />
               <span>{t("take_photo")}</span>
@@ -324,6 +391,46 @@ export default function Snap() {
           </div>
         )}
       </section>
+
+      {cameraOpen ? (
+        <div className="fixed inset-0 bg-slate-950/90 z-[1020] flex flex-col items-center justify-center p-4 space-y-4">
+          <div className="w-full max-w-md flex items-center justify-between text-white">
+            <span className="text-sm font-bold">{t("take_photo")}</span>
+            <button
+              type="button"
+              onClick={stopCamera}
+              className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white"
+              aria-label="Close camera"
+            >
+              <X size={20} />
+            </button>
+          </div>
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            className="w-full max-w-md max-h-[65vh] rounded-2xl border-2 border-emerald-400 bg-black object-cover"
+          />
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={stopCamera}
+              className="px-5 py-2.5 rounded-xl text-xs font-semibold bg-white/15 text-white"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={captureFromCamera}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold bg-[#0E5A3E] hover:bg-emerald-700 text-white shadow-lg"
+            >
+              <Camera size={18} />
+              <span>Capture Bill</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
     </Layout>
   );
 }

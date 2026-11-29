@@ -20,7 +20,7 @@ import { useAuth } from "../context/AuthContext";
 import { useFiles } from "../hooks/useFiles";
 
 export default function Insights() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { activeFileId, setActiveFileId, showToast, t, shopName } = useApp();
   const { accessToken } = useAuth();
   const { files, refetch, deleteFile } = useFiles();
@@ -157,7 +157,14 @@ export default function Insights() {
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={selectedId}
-            onChange={(e) => setActiveFileId(e.target.value)}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setActiveFileId(nextId);
+              setDetails(null);
+              setSelectedMetric("");
+              setSelectedItem("");
+              setSearchParams(nextId ? { file: nextId } : {}, { replace: true });
+            }}
             className="rounded-xl border border-amber-200 bg-[#FFFDF7] px-3 py-2 text-xs sm:text-sm font-semibold text-[#0B3D2E] focus:outline-none focus:ring-2 focus:ring-[#0E5A3E] max-w-xs"
           >
             {files.length === 0 ? (
