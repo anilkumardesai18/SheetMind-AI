@@ -17,9 +17,10 @@ from pydantic import BaseModel, Field
 
 from supabase_client import (
     delete_file_record,
+    download_file_from_storage,
+    fetch_file_record,
     fetch_history,
     get_supabase_client,
-    get_supabase_debug_info,
     save_chat_history,
     save_upload_metadata,
     upload_file_to_storage,
@@ -144,51 +145,6 @@ def get_current_user(authorization: str | None = Header(default=None)) -> str:
         raise
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid or expired session.") from exc
-
-
-@app.get("/debug-insert")
-def debug_insert(user_id: str = Depends(get_current_user)) -> dict[str, Any]:
-    """Temporary diagnostic endpoint to test RLS & DB insert directly with current user_id."""
-    client = get_supabase_client()
-    debug_info = get_supabase_debug_info()
-    if client is None:
-        return {
-            "success": False,
-            "error": "Supabase client is None (missing SUPABASE_URL or key).",
-            "user_id": user_id,
-            "supabase_config": debug_info,
-        }
-
-    test_payload = {
-        "filename": "__debug_test__.xlsx",
-        "file_url": None,
-        "rows_count": 0,
-        "cols_count": 0,
-        "summary_json": {"debug": True, "columns": []},
-        "user_id": user_id,
-    }
-    try:
-        res = client.table("uploads").insert(test_payload).execute()
-        inserted = res.data[0] if res.data else None
-        if inserted and inserted.get("id"):
-            try:
-                client.table("uploads").delete().eq("id", inserted["id"]).execute()
-            except Exception:
-                pass
-        return {
-            "success": True,
-            "user_id": user_id,
-            "supabase_config": debug_info,
-            "inserted_row": inserted,
-        }
-    except Exception as exc:
-        return {
-            "success": False,
-            "user_id": user_id,
-            "supabase_config": debug_info,
-            "payload": test_payload,
-            "error": str(exc),
-        }
 
 
 def get_user_upload_dir(user_id: str) -> Path:
@@ -918,6 +874,127 @@ def delete_file(
             user_path.unlink(missing_ok=True)
 
     return {"deleted": True, "id": file_id, "filename": fname}
+
+
+@app.get("/files/{file_id}/details")
+def get_file_details(
+    file_id: str,
+    metric: str | None = None,
+    category: str | None = None,
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Return interactive analytics details: rows (up to 200), column stats, and top-10 item breakdowns."""
+    record = fetch_file_record(file_id, user_id=user_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="File not found.")
+
+    raw_filename = str(record.get("filename") or file_id)
+    safe_name = sanitize_filename(raw_filename)
+    user_dir = get_user_upload_dir(user_id)
+    user_path = (user_dir / safe_name).resolve()
+    legacy_path = (UPLOAD_DIR / safe_name).resolve()
+
+    if user_path.parent == user_dir and user_path.exists():
+        file_path = user_path
+        cache_key = f"{user_id}:{safe_name}"
+    elif legacy_path.parent == UPLOAD_DIR.resolve() and legacy_path.exists():
+        file_path = legacy_path
+        cache_key = safe_name
+    else:
+        file_bytes = download_file_from_storage(safe_name, row_user_id=record.get("user_id"))
+        if not file_bytes:
+            raise HTTPException(status_code=404, detail="File contents not found in storage.")
+        user_path.write_bytes(file_bytes)
+        file_path = user_path
+        cache_key = f"{user_id}:{safe_name}"
+
+    df, _ = get_cached_dataframe_and_summary(cache_key, file_path)
+    num_cols = [str(c) for c in df.select_dtypes(include="number").columns.tolist()]
+    cat_cols = [str(c) for c in df.select_dtypes(include=["object", "category", "string"]).columns.tolist()]
+
+    columns_meta = []
+    for col in df.columns:
+        cname = str(col)
+        ctype = "numeric" if cname in num_cols else "text"
+        columns_meta.append({"name": cname, "type": ctype})
+
+    active_metric = metric if (metric and metric in num_cols) else None
+    if active_metric is None and num_cols:
+        active_metric = next(
+            (c for c in num_cols if any(k in c.lower() for k in ("total", "sale", "amount", "rev", "profit", "price", "qty"))),
+            num_cols[0],
+        )
+
+    active_category = category if (category and category in cat_cols) else None
+    if active_category is None and cat_cols:
+        active_category = next(
+            (c for c in cat_cols if any(k in c.lower() for k in ("item", "product", "name", "category", "shop"))),
+            cat_cols[0],
+        )
+
+    numeric_totals: dict[str, dict[str, float]] = {}
+    for col in num_cols:
+        s = pd.to_numeric(df[col], errors="coerce").dropna()
+        if not s.empty:
+            numeric_totals[col] = {
+                "sum": round(float(s.sum()), 2),
+                "avg": round(float(s.mean()), 2),
+                "min": round(float(s.min()), 2),
+                "max": round(float(s.max()), 2),
+            }
+
+    top_items: list[dict[str, Any]] = []
+    trend: list[float] = []
+    if active_metric:
+        series = pd.to_numeric(df[active_metric], errors="coerce").dropna()
+        if len(series) > 0:
+            n_buckets = min(12, len(series))
+            step = max(1, len(series) // n_buckets)
+            for idx in range(0, len(series), step):
+                chunk = series.iloc[idx : idx + step]
+                trend.append(round(float(chunk.mean()), 2))
+                if len(trend) >= 12:
+                    break
+
+        if active_category:
+            grouped = (
+                df.groupby(active_category, dropna=True)[active_metric]
+                .agg(["sum", "count"])
+                .sort_values(by="sum", ascending=False)
+                .head(10)
+            )
+            denom = float(series.sum()) if float(series.sum()) > 0 else float(grouped["sum"].sum())
+            for k, row_data in grouped.iterrows():
+                val = float(row_data["sum"])
+                cnt = int(row_data["count"])
+                pct = round((val / denom) * 100, 1) if denom > 0 else 0.0
+                top_items.append(
+                    {
+                        "name": shorten_category_label(k, max_len=20),
+                        "full_name": str(k),
+                        "value": round(val, 2),
+                        "percent": pct,
+                        "count": cnt,
+                    }
+                )
+
+    preview_rows = json.loads(df.head(200).to_json(orient="records", date_format="iso"))
+
+    return {
+        "file_id": str(record.get("id") or safe_name),
+        "filename": safe_name,
+        "row_count": int(df.shape[0]),
+        "col_count": int(df.shape[1]),
+        "columns": columns_meta,
+        "numeric_columns": num_cols,
+        "category_columns": cat_cols,
+        "active_metric": active_metric,
+        "active_category": active_category,
+        "numeric_totals": numeric_totals,
+        "top_items": top_items,
+        "trend": trend,
+        "rows": preview_rows,
+    }
 
 
 class SaveExcelRequest(BaseModel):

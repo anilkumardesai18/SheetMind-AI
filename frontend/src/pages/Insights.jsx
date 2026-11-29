@@ -1,17 +1,35 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Trash2 } from "lucide-react";
+import {
+  Award,
+  IndianRupee,
+  Printer,
+  RefreshCw,
+  Share2,
+  ShoppingBag,
+  Trash2,
+  TrendingUp,
+} from "lucide-react";
 import Layout from "../components/Layout";
 import KPICard from "../components/KPICard";
 import Charts from "../components/Charts";
-import { useApp } from "../context/AppContext";
+import SmartTakeaways from "../components/SmartTakeaways";
+import DataExplorer from "../components/DataExplorer";
+import { API_URL, useApp } from "../context/AppContext";
+import { useAuth } from "../context/AuthContext";
 import { useFiles } from "../hooks/useFiles";
 
 export default function Insights() {
   const [searchParams] = useSearchParams();
-  const { activeFileId, setActiveFileId, openAiChat, showToast, t } = useApp();
+  const { activeFileId, setActiveFileId, showToast, t, shopName } = useApp();
+  const { accessToken } = useAuth();
   const { files, refetch, deleteFile } = useFiles();
+
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [details, setDetails] = useState(null);
+  const [loadingDetails, setLoadingDetails] = useState(false);
+  const [selectedMetric, setSelectedMetric] = useState("");
+  const [selectedItem, setSelectedItem] = useState("");
 
   const urlFile = searchParams.get("file");
   const selectedFile =
@@ -20,7 +38,9 @@ export default function Insights() {
     files[0] ||
     null;
 
-  const selectedId = selectedFile ? String(selectedFile.file_id || selectedFile.id || selectedFile.filename) : "";
+  const selectedId = selectedFile
+    ? String(selectedFile.file_id || selectedFile.id || selectedFile.filename)
+    : "";
 
   useEffect(() => {
     if (selectedId && selectedId !== activeFileId) {
@@ -29,15 +49,89 @@ export default function Insights() {
   }, [selectedId, activeFileId, setActiveFileId]);
 
   useEffect(() => {
+    setSelectedMetric("");
+    setSelectedItem("");
+  }, [selectedId]);
+
+  const fetchDetails = useCallback(
+    async (fid, metricParam) => {
+      if (!fid || !accessToken) {
+        setDetails(null);
+        return;
+      }
+      setLoadingDetails(true);
+      try {
+        const qs = metricParam ? `?metric=${encodeURIComponent(metricParam)}` : "";
+        const res = await fetch(`${API_URL}/files/${encodeURIComponent(fid)}/details${qs}`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (!res.ok) throw new Error("Failed to load file details");
+        const data = await res.json();
+        setDetails(data);
+      } catch {
+        setDetails(null);
+      } finally {
+        setLoadingDetails(false);
+      }
+    },
+    [accessToken]
+  );
+
+  useEffect(() => {
+    fetchDetails(selectedId, selectedMetric);
+  }, [selectedId, selectedMetric, fetchDetails]);
+
+  useEffect(() => {
     const onFocus = () => refetch();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [refetch]);
 
-  const summary = selectedFile?.summary_json || null;
-  const rowsCount = Number(selectedFile?.rows_count ?? selectedFile?.rows ?? 0);
-  const totalSales = summary?.total_sales != null ? Number(summary.total_sales) : 0;
-  const avgVal = rowsCount > 0 && summary?.total_sales != null ? totalSales / rowsCount : 0;
+  const fallbackSummary = selectedFile?.summary_json || null;
+  const activeMetric = details?.active_metric || fallbackSummary?.metric_name || "Sales";
+  const rowsCount = Number(details?.row_count ?? selectedFile?.rows_count ?? selectedFile?.rows ?? 0);
+
+  const metricStats =
+    details?.numeric_totals && activeMetric ? details.numeric_totals[activeMetric] : null;
+  const totalSales =
+    metricStats?.sum != null
+      ? Number(metricStats.sum)
+      : fallbackSummary?.total_sales != null
+        ? Number(fallbackSummary.total_sales)
+        : 0;
+  const avgVal =
+    metricStats?.avg != null
+      ? Number(metricStats.avg)
+      : rowsCount > 0
+        ? totalSales / rowsCount
+        : 0;
+
+  const mergedSummary = useMemo(() => {
+    if (!details && !fallbackSummary) return null;
+    return {
+      total_sales: totalSales,
+      metric_name: activeMetric,
+      top_items: details?.top_items?.length ? details.top_items : fallbackSummary?.top_items || [],
+      trend: details?.trend?.length ? details.trend : fallbackSummary?.trend || [],
+    };
+  }, [details, fallbackSummary, totalSales, activeMetric]);
+
+  const top1 = mergedSummary?.top_items?.[0] || null;
+
+  const handleShareWhatsApp = () => {
+    if (!selectedFile) return;
+    const topText = (mergedSummary?.top_items || [])
+      .slice(0, 3)
+      .map((it, i) => `${i + 1}. ${it.full_name || it.name}: ₹${Number(it.value).toLocaleString("en-IN")} (${it.percent}%)`)
+      .join("\n");
+    const msg =
+      `*${shopName || "SheetMind-AI"} — Business Summary*\n` +
+      `File: ${selectedFile.filename}\n` +
+      `Total ${activeMetric}: ₹${totalSales.toLocaleString("en-IN", { maximumFractionDigits: 2 })}\n` +
+      `Records: ${rowsCount}\n` +
+      (topText ? `\n*Top Items:*\n${topText}` : "");
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+  };
 
   const handleDelete = async () => {
     if (!selectedFile?.id) return;
@@ -53,16 +147,18 @@ export default function Insights() {
 
   return (
     <Layout titleKey="insights_title" subKey="insights_sub">
-      <section className="bg-white card-20 border border-amber-200/80 shadow-sm p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Command Header */}
+      <section className="bg-white card-20 border border-amber-200/80 shadow-sm p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <h3 className="text-lg font-bold text-[#0B3D2E]">{t("insights_title")}</h3>
           <p className="text-xs text-slate-500">{t("insights_sub")}</p>
         </div>
+
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={selectedId}
             onChange={(e) => setActiveFileId(e.target.value)}
-            className="rounded-xl border border-amber-200 bg-[#FFFDF7] px-3 py-2 text-xs sm:text-sm font-semibold text-[#0B3D2E] focus:outline-none focus:ring-2 focus:ring-[#0E5A3E]"
+            className="rounded-xl border border-amber-200 bg-[#FFFDF7] px-3 py-2 text-xs sm:text-sm font-semibold text-[#0B3D2E] focus:outline-none focus:ring-2 focus:ring-[#0E5A3E] max-w-xs"
           >
             {files.length === 0 ? (
               <option value="">No files - Upload</option>
@@ -78,13 +174,40 @@ export default function Insights() {
               })
             )}
           </select>
+
           <button
             type="button"
-            onClick={refetch}
-            className="px-3 py-2 rounded-xl text-xs font-semibold bg-[#FFF8E7] hover:bg-amber-100 text-[#0B3D2E] border border-amber-200 transition"
+            onClick={() => {
+              refetch();
+              fetchDetails(selectedId, selectedMetric);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#FFF8E7] hover:bg-amber-100 text-[#0B3D2E] border border-amber-200 transition"
           >
-            Refresh
+            <RefreshCw size={14} className={loadingDetails ? "animate-spin" : ""} />
+            <span>Refresh</span>
           </button>
+
+          {selectedFile ? (
+            <>
+              <button
+                type="button"
+                onClick={handleShareWhatsApp}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#E9F4EA] hover:bg-emerald-100 text-[#0E5A3E] border border-emerald-200 transition"
+              >
+                <Share2 size={14} />
+                <span>{t("share_whatsapp")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 text-[#0B3D2E] border border-amber-200 transition"
+              >
+                <Printer size={14} />
+                <span>{t("print_summary")}</span>
+              </button>
+            </>
+          ) : null}
+
           {selectedFile?.id && !selectedFile?.isDemo ? (
             <button
               type="button"
@@ -92,53 +215,101 @@ export default function Insights() {
               title="Delete selected file"
               className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition"
             >
-              <Trash2 size={18} />
+              <Trash2 size={16} />
             </button>
           ) : null}
         </div>
       </section>
 
-      {/* Top KPI Cards (0, 0, 0 when empty) */}
-      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* 4-Card Interactive KPI Grid */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KPICard
           label={t("total_sales")}
-          value={summary?.total_sales != null ? `₹${totalSales.toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : "0"}
-          subtext={summary?.metric_name || ""}
+          numericValue={mergedSummary ? totalSales : 0}
+          prefix="₹"
+          decimals={2}
+          subtext={activeMetric}
+          icon={IndianRupee}
         />
         <KPICard
           label={t("est_avg")}
-          value={avgVal > 0 ? `₹${avgVal.toLocaleString("en-IN", { maximumFractionDigits: 0 })}` : "0"}
-          subtext="Average per row"
+          numericValue={avgVal}
+          prefix="₹"
+          decimals={0}
+          subtext="Average per record"
+          icon={TrendingUp}
         />
-        <KPICard label={t("total_items")} value={String(rowsCount)} subtext="Records in sheet" />
+        <KPICard
+          label={t("total_items")}
+          numericValue={rowsCount}
+          decimals={0}
+          subtext="Records in sheet"
+          icon={ShoppingBag}
+        />
+        <KPICard
+          label={t("top_performer")}
+          value={top1 ? top1.full_name || top1.name : "—"}
+          badge={top1 ? `${top1.percent}%` : undefined}
+          subtext={top1 ? `₹${Number(top1.value).toLocaleString("en-IN")}` : "Click to filter"}
+          icon={Award}
+          onClick={
+            top1
+              ? () => {
+                  const fullName = top1.full_name || top1.name;
+                  setSelectedItem((prev) => (prev === fullName ? "" : fullName));
+                }
+              : undefined
+          }
+        />
       </section>
 
-      {!selectedFile || summary?.total_sales == null ? (
+      {!selectedFile || !mergedSummary ? (
         <section className="bg-white card-20 border border-dashed border-amber-300 p-10 text-center space-y-3">
           <p className="text-sm font-semibold text-[#0B3D2E]">{t("upload_empty")}</p>
-          <Link to="/files?upload=true" className="inline-flex items-center gap-2 bg-[#0E5A3E] text-white text-xs font-semibold px-4 py-2.5 rounded-xl">
+          <Link
+            to="/files?upload=true"
+            className="inline-flex items-center gap-2 bg-[#0E5A3E] text-white text-xs font-semibold px-4 py-2.5 rounded-xl"
+          >
             {t("tab_upload")}
           </Link>
         </section>
       ) : (
-        <Charts summary={summary} />
-      )}
+        <>
+          <SmartTakeaways
+            filename={selectedFile.filename}
+            totalSales={totalSales}
+            rowsCount={rowsCount}
+            topItems={mergedSummary.top_items}
+            activeMetric={activeMetric}
+          />
 
-      {/* Ask Launcher */}
-      <section className="bg-white card-20 border border-amber-200/80 shadow-sm p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm sm:text-base font-bold text-[#152920]">{t("ask_title")}</h3>
-          <p className="text-xs text-slate-500">{t("ask_sub")}</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => openAiChat()}
-          className="inline-flex items-center gap-2 bg-[#0E5A3E] hover:bg-[#0B3D2E] text-white text-xs sm:text-sm font-semibold px-5 py-2.5 rounded-xl shadow-sm transition"
-        >
-          <span>{t("ask_open_btn")}</span>
-          <span>-&gt;</span>
-        </button>
-      </section>
+          <Charts
+            summary={mergedSummary}
+            numericColumns={details?.numeric_columns || []}
+            activeMetric={activeMetric}
+            onMetricChange={(m) => setSelectedMetric(m)}
+            selectedItem={selectedItem}
+            onSelectItem={setSelectedItem}
+          />
+
+          {loadingDetails && !details ? (
+            <section className="bg-white card-20 border border-amber-200/80 p-6 space-y-3 animate-pulse">
+              <div className="h-4 w-48 bg-amber-100 rounded" />
+              <div className="h-32 w-full bg-amber-50 rounded-xl" />
+            </section>
+          ) : (
+            <DataExplorer
+              rows={details?.rows || []}
+              columns={details?.columns || []}
+              numericColumns={details?.numeric_columns || []}
+              activeCategory={details?.active_category || ""}
+              selectedItem={selectedItem}
+              onClearSelectedItem={() => setSelectedItem("")}
+              filename={selectedFile.filename}
+            />
+          )}
+        </>
+      )}
 
       {confirmDelete && selectedFile ? (
         <div className="fixed inset-0 bg-slate-900/50 z-[1010] flex items-center justify-center p-4">
@@ -148,10 +319,18 @@ export default function Insights() {
               Delete {selectedFile.filename}? This cannot be undone.
             </p>
             <div className="flex items-center justify-end gap-2">
-              <button type="button" onClick={() => setConfirmDelete(false)} className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700"
+              >
                 Cancel
               </button>
-              <button type="button" onClick={handleDelete} className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 text-white">
+              <button
+                type="button"
+                onClick={handleDelete}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 text-white"
+              >
                 Delete
               </button>
             </div>
@@ -161,4 +340,3 @@ export default function Insights() {
     </Layout>
   );
 }
-

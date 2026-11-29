@@ -313,3 +313,56 @@ def delete_file_record(file_id: str, user_id: str | None = None) -> dict[str, An
         print(f"[Supabase Delete Error] {exc}")
         return {"deleted": False, "error": str(exc)}
 
+
+def fetch_file_record(file_id: str, user_id: str | None = None) -> dict[str, Any] | None:
+    """Fetch a single upload metadata row by id or filename, verifying user ownership (or legacy NULL)."""
+    client = get_supabase_client()
+    if client is None:
+        return None
+
+    rows: list[dict[str, Any]] = []
+    try:
+        res = client.table("uploads").select("*").eq("id", file_id).limit(1).execute()
+        rows = res.data or []
+    except Exception:
+        rows = []
+
+    if not rows:
+        try:
+            owner_filter = f"user_id.eq.{user_id},user_id.is.null" if user_id else "user_id.is.null"
+            res = client.table("uploads").select("*").eq("filename", file_id).or_(owner_filter).limit(1).execute()
+            rows = res.data or []
+        except Exception:
+            rows = []
+
+    if not rows:
+        return None
+
+    record = rows[0]
+    row_uid = record.get("user_id")
+    if user_id and row_uid is not None and str(row_uid) != str(user_id):
+        raise HTTPException(status_code=403, detail="Not authorized to access this file.")
+    return record
+
+
+def download_file_from_storage(filename: str, row_user_id: str | None = None) -> bytes | None:
+    """Download file bytes from Supabase Storage bucket if not present on local disk."""
+    client = get_supabase_client()
+    if client is None:
+        return None
+
+    candidates = []
+    if row_user_id:
+        candidates.append(f"uploads/{row_user_id}/{filename}")
+    candidates.append(f"uploads/{filename}")
+
+    for path in candidates:
+        try:
+            data = client.storage.from_(SUPABASE_BUCKET).download(path)
+            if data:
+                return data
+        except Exception:
+            continue
+    return None
+
+
