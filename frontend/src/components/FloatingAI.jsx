@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { MessageCircle, Mic, SendHorizontal, Sparkles, X } from "lucide-react";
+import { MessageCircle, Mic, SendHorizontal, Sparkles, Square, Volume2, X } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import MicPopup from "./MicPopup";
 
@@ -17,7 +17,41 @@ export default function FloatingAI() {
   const [messages, setMessages] = useState([]);
   const [sending, setSending] = useState(false);
   const [micOpen, setMicOpen] = useState(false);
+  const [speakingIdx, setSpeakingIdx] = useState(null);
   const bodyRef = useRef(null);
+
+  const stopSpeech = () => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingIdx(null);
+  };
+
+  const speakAnswer = (text, idx) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      showToast("Voice playback is not supported in this browser", true);
+      return;
+    }
+    if (speakingIdx === idx) {
+      stopSpeech();
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    const hasKannada = /[\u0C80-\u0CFF]/.test(text);
+    utterance.lang = hasKannada ? "kn-IN" : "en-IN";
+    utterance.rate = 0.96;
+    utterance.onend = () => setSpeakingIdx(null);
+    utterance.onerror = () => setSpeakingIdx(null);
+    setSpeakingIdx(idx);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  useEffect(() => {
+    if (!aiOpen) stopSpeech();
+    return () => stopSpeech();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiOpen]);
 
   useEffect(() => {
     if (aiOpen && messages.length === 0 && chats.length > 0) {
@@ -125,7 +159,27 @@ export default function FloatingAI() {
                       }
                     >
                       <div>{m.text}</div>
-                      {m.meta ? <div className="text-[10px] text-slate-500 mt-1">{m.meta}</div> : null}
+                      {m.role === "assistant" && !m.error ? (
+                        <div className="mt-1.5 flex items-center justify-between gap-2">
+                          <span className="text-[10px] text-slate-500">{m.meta || ""}</span>
+                          <button
+                            type="button"
+                            onClick={() => speakAnswer(m.text, idx)}
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white border border-amber-200 text-[#0E5A3E] hover:bg-[#E9F4EA] transition"
+                          >
+                            {speakingIdx === idx ? <Square size={10} /> : <Volume2 size={11} />}
+                            <span>
+                              {speakingIdx === idx
+                                ? "Stop"
+                                : /[\u0C80-\u0CFF]/.test(m.text)
+                                  ? "ಕೇಳಿ"
+                                  : "Listen"}
+                            </span>
+                          </button>
+                        </div>
+                      ) : m.meta ? (
+                        <div className="text-[10px] text-slate-500 mt-1">{m.meta}</div>
+                      ) : null}
                     </div>
                   </div>
                 ))

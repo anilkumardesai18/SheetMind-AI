@@ -102,9 +102,12 @@ app = FastAPI(title="SheetMind-AI API", version="0.1.0")
 def on_startup() -> None:
     get_supabase_client()
 
+raw_origins = os.getenv("CORS_ORIGINS", "*").strip()
+cors_origins = [o.strip() for o in raw_origins.split(",") if o.strip()] if raw_origins != "*" else ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=cors_origins,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
