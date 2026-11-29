@@ -38,7 +38,8 @@ export default function Files() {
       const res = await uploadFile(file);
       showToast(`Uploaded: ${res.filename} - Saved to Supabase`);
     } catch (err) {
-      showToast(err.message || "Upload failed", true);
+      const msg = err.message || "Unknown error";
+      showToast(msg.startsWith("Upload failed") ? msg : `Upload failed: ${msg}`, true);
     }
   };
 

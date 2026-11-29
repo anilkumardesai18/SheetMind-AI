@@ -19,6 +19,7 @@ from supabase_client import (
     delete_file_record,
     fetch_history,
     get_supabase_client,
+    get_supabase_debug_info,
     save_chat_history,
     save_upload_metadata,
     upload_file_to_storage,
@@ -137,11 +138,57 @@ def get_current_user(authorization: str | None = Header(default=None)) -> str:
         user = getattr(user_res, "user", None)
         if not user or not getattr(user, "id", None):
             raise HTTPException(status_code=401, detail="Invalid or expired session.")
+        print(f"Token user_id: {user.id}")
         return str(user.id)
     except HTTPException:
         raise
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid or expired session.") from exc
+
+
+@app.get("/debug-insert")
+def debug_insert(user_id: str = Depends(get_current_user)) -> dict[str, Any]:
+    """Temporary diagnostic endpoint to test RLS & DB insert directly with current user_id."""
+    client = get_supabase_client()
+    debug_info = get_supabase_debug_info()
+    if client is None:
+        return {
+            "success": False,
+            "error": "Supabase client is None (missing SUPABASE_URL or key).",
+            "user_id": user_id,
+            "supabase_config": debug_info,
+        }
+
+    test_payload = {
+        "filename": "__debug_test__.xlsx",
+        "file_url": None,
+        "rows_count": 0,
+        "cols_count": 0,
+        "summary_json": {"debug": True, "columns": []},
+        "user_id": user_id,
+    }
+    try:
+        res = client.table("uploads").insert(test_payload).execute()
+        inserted = res.data[0] if res.data else None
+        if inserted and inserted.get("id"):
+            try:
+                client.table("uploads").delete().eq("id", inserted["id"]).execute()
+            except Exception:
+                pass
+        return {
+            "success": True,
+            "user_id": user_id,
+            "supabase_config": debug_info,
+            "inserted_row": inserted,
+        }
+    except Exception as exc:
+        return {
+            "success": False,
+            "user_id": user_id,
+            "supabase_config": debug_info,
+            "payload": test_payload,
+            "error": str(exc),
+        }
 
 
 def get_user_upload_dir(user_id: str) -> Path:

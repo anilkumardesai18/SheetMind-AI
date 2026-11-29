@@ -1,3 +1,6 @@
+import base64
+import json
+import math
 import os
 import re
 import traceback
@@ -5,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
+from fastapi import HTTPException
 from supabase import Client, create_client
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -13,16 +17,51 @@ load_dotenv(BASE_DIR / ".env")
 SUPABASE_BUCKET = "sheetmind-files"
 
 _client: Client | None = None
+_client_info: dict[str, str] = {"url": "", "key_source": "none", "key_role": "unknown"}
+
+
+def _extract_jwt_role(token: str) -> str:
+    """Decode JWT payload role claim without verification for diagnostic logging."""
+    try:
+        parts = token.split(".")
+        if len(parts) != 3:
+            return "non-jwt"
+        padded = parts[1] + "=" * (-len(parts[1]) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded))
+        return str(payload.get("role") or "unknown")
+    except Exception:
+        return "unknown"
+
+
+def get_supabase_debug_info() -> dict[str, str]:
+    """Return non-secret Supabase connection metadata (URL, key var name, JWT role)."""
+    get_supabase_client()
+    return dict(_client_info)
 
 
 def get_supabase_client() -> Client | None:
     """Return a cached Supabase client if SUPABASE_URL and SUPABASE_KEY are configured."""
-    global _client
+    global _client, _client_info
     if _client is not None:
         return _client
 
     url = os.getenv("SUPABASE_URL", "").strip()
-    key = (os.getenv("SUPABASE_SERVICE_KEY", "") or os.getenv("SUPABASE_KEY", "")).strip()
+    service_key = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
+    fallback_key = os.getenv("SUPABASE_KEY", "").strip()
+    anon_key = os.getenv("SUPABASE_ANON_KEY", "").strip()
+
+    if service_key:
+        key = service_key
+        key_source = "SUPABASE_SERVICE_KEY"
+    elif fallback_key:
+        key = fallback_key
+        key_source = "SUPABASE_KEY"
+    elif anon_key:
+        key = anon_key
+        key_source = "SUPABASE_ANON_KEY"
+    else:
+        key = ""
+        key_source = "none"
 
     if (
         not url
@@ -30,10 +69,15 @@ def get_supabase_client() -> Client | None:
         or "your-project-id" in url
         or "your_supabase" in key
     ):
+        _client_info = {"url": url, "key_source": key_source, "key_role": "missing"}
         return None
 
+    key_role = _extract_jwt_role(key)
+    _client_info = {"url": url, "key_source": key_source, "key_role": key_role}
     _client = create_client(url, key)
-    print("Supabase connected")
+    print(f"Supabase connected | URL: {url} | KeySource: {key_source} | Role: {key_role}")
+    if key_role == "anon":
+        print("WARNING: Backend is using ANON key! RLS will block inserts without user session. Use SUPABASE_SERVICE_KEY (service_role).")
     return _client
 
 
@@ -63,12 +107,27 @@ def upload_file_to_storage(
         return None
 
 
-def _insert_adaptive(client: Client, table_name: str, record: dict[str, Any]) -> dict[str, Any] | None:
-    """Insert record into Supabase table, dropping unknown columns if PGRST204 occurs."""
+def _sanitize_json_value(val: Any) -> Any:
+    """Ensure nested structures are strictly JSON-safe (no NaN/Inf or non-primitives)."""
+    if isinstance(val, dict):
+        return {str(k): _sanitize_json_value(v) for k, v in val.items()}
+    if isinstance(val, (list, tuple)):
+        return [_sanitize_json_value(v) for v in val]
+    if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
+        return None
+    if isinstance(val, (str, int, float, bool)) or val is None:
+        return val
+    return str(val)
+
+
+def _insert_adaptive(client: Client, table_name: str, record: dict[str, Any]) -> dict[str, Any]:
+    """Insert record into Supabase table, dropping unknown columns on PGRST204, or raising HTTP 500 with real error."""
     payload = dict(record)
+    print(f"[{table_name}] Attempting insert with payload:", json.dumps(payload, default=str, ensure_ascii=False))
     while payload:
         try:
             res = client.table(table_name).insert(payload).execute()
+            print("INSERT SUCCESS:", res.data)
             row = res.data[0] if (res.data and len(res.data) > 0) else payload
             row_id = row.get("id", "unknown")
             print(f"Saved to Supabase ({table_name}): {row_id}")
@@ -78,11 +137,21 @@ def _insert_adaptive(client: Client, table_name: str, record: dict[str, Any]) ->
             match = re.search(r"Could not find the '([^']+)' column", msg)
             if match and match.group(1) in payload:
                 missing_col = match.group(1)
+                print(f"[{table_name}] Dropping missing column '{missing_col}' and retrying...")
                 payload.pop(missing_col, None)
                 continue
-            print(f"[Supabase {table_name} Insert Error] {repr(exc)}\n{traceback.format_exc()}")
-            return None
-    return None
+            print("INSERT FAILED - PAYLOAD:", payload)
+            print("INSERT FAILED - ERROR:", msg)
+            print(traceback.format_exc())
+            raise HTTPException(
+                status_code=500,
+                detail=f"DB Insert Failed ({table_name}): {msg} | Payload: {json.dumps(payload, default=str)}",
+            ) from exc
+
+    raise HTTPException(
+        status_code=500,
+        detail=f"DB Insert Failed ({table_name}): All columns were rejected by schema.",
+    )
 
 
 def save_upload_metadata(
@@ -93,24 +162,28 @@ def save_upload_metadata(
     col_count: int,
     summary_json: dict[str, Any] | None = None,
     user_id: str | None = None,
-) -> dict[str, Any] | None:
+) -> dict[str, Any]:
     """Insert upload metadata into the Supabase 'uploads' table."""
     client = get_supabase_client()
     if client is None:
-        return None
+        raise HTTPException(
+            status_code=500,
+            detail="DB Insert Failed: Supabase client is not configured (check SUPABASE_URL and SUPABASE_SERVICE_KEY).",
+        )
 
     merged_summary = dict(summary_json or {})
-    merged_summary["columns"] = columns
+    merged_summary["columns"] = [str(c) for c in columns]
+    safe_summary = _sanitize_json_value(merged_summary)
 
     record: dict[str, Any] = {
         "filename": filename,
         "file_url": file_url,
-        "rows_count": row_count,
-        "cols_count": col_count,
-        "summary_json": merged_summary,
+        "rows_count": int(row_count),
+        "cols_count": int(col_count),
+        "summary_json": safe_summary,
     }
     if user_id:
-        record["user_id"] = user_id
+        record["user_id"] = str(user_id)
     return _insert_adaptive(client, "uploads", record)
 
 
@@ -121,11 +194,14 @@ def save_chat_history(
     chart_type: str = "none",
     language: str = "en",
     user_id: str | None = None,
-) -> dict[str, Any] | None:
+) -> dict[str, Any]:
     """Insert Q&A record into the Supabase 'chat_history' table."""
     client = get_supabase_client()
     if client is None:
-        return None
+        raise HTTPException(
+            status_code=500,
+            detail="DB Insert Failed: Supabase client is not configured (check SUPABASE_URL and SUPABASE_SERVICE_KEY).",
+        )
 
     record: dict[str, Any] = {
         "filename": filename,
@@ -135,7 +211,7 @@ def save_chat_history(
         "language": language,
     }
     if user_id:
-        record["user_id"] = user_id
+        record["user_id"] = str(user_id)
     return _insert_adaptive(client, "chat_history", record)
 
 

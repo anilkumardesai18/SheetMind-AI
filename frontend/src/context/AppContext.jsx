@@ -25,7 +25,7 @@ export function AppProvider({ children }) {
     setToasts((prev) => [...prev, { id, message, isError }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 3500);
+    }, isError ? 6000 : 3500);
   }, []);
 
   const setLang = useCallback((next) => {
@@ -122,8 +122,10 @@ export function AppProvider({ children }) {
         headers: authHeaders(),
         body: fd,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Upload failed");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.supabase_saved === false) {
+        throw new Error(data.detail || `Server returned ${res.status}`);
+      }
       const fid = String(data.file_id || data.filename);
       setActiveFileId(fid);
       await refreshFiles();

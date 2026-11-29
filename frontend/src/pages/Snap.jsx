@@ -102,15 +102,18 @@ export default function Snap() {
         },
         body: JSON.stringify({ filename: filename.trim() || "handwritten_bill.xlsx", items: clean }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Save failed");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.supabase_saved === false) {
+        throw new Error(data.detail || `Server returned ${res.status}`);
+      }
 
       setActiveFileId(String(data.file_id || data.filename));
       await refetch();
       showToast(`Bill saved - ${clean.length} items`);
       navigate("/files");
     } catch (err) {
-      showToast(err.message || "Failed to save bill", true);
+      const msg = err.message || "Failed to save bill";
+      showToast(msg.startsWith("Upload failed") ? msg : `Upload failed: ${msg}`, true);
     } finally {
       setSaving(false);
     }

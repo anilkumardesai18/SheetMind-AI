@@ -79,7 +79,8 @@ export default function Home() {
       showToast("Saved to Supabase");
       navigate(`/insights?file=${encodeURIComponent(data.file_id || data.filename)}`);
     } catch (err) {
-      showToast(err.message || "Upload failed", true);
+      const msg = err.message || "Unknown error";
+      showToast(msg.startsWith("Upload failed") ? msg : `Upload failed: ${msg}`, true);
     }
   };
 
