@@ -160,6 +160,30 @@ def get_user_upload_dir(user_id: str) -> Path:
     return user_dir
 
 
+def resolve_user_file_path(safe_name: str, user_id: str) -> tuple[Path, str]:
+    """Locate a user's file on local disk or restore it from Supabase Storage if wiped by redeploy."""
+    user_dir = get_user_upload_dir(user_id)
+    user_path = (user_dir / safe_name).resolve()
+    legacy_path = (UPLOAD_DIR / safe_name).resolve()
+
+    if user_path.parent == user_dir and user_path.exists():
+        return user_path, f"{user_id}:{safe_name}"
+    if legacy_path.parent == UPLOAD_DIR.resolve() and legacy_path.exists():
+        return legacy_path, safe_name
+
+    record = fetch_file_record(safe_name, user_id=user_id)
+    row_uid = record.get("user_id") if record else user_id
+    file_bytes = download_file_from_storage(safe_name, row_user_id=row_uid)
+    if not file_bytes and row_uid != user_id:
+        file_bytes = download_file_from_storage(safe_name, row_user_id=user_id)
+
+    if file_bytes and user_path.parent == user_dir:
+        user_path.write_bytes(file_bytes)
+        return user_path, f"{user_id}:{safe_name}"
+
+    raise HTTPException(status_code=404, detail=f"File '{safe_name}' not found. Upload it first.")
+
+
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1, description="Question in English or Kannada")
     filename: str = Field(..., min_length=1, description="Uploaded filename")
@@ -636,17 +660,7 @@ def ask_question(
         )
 
     safe_name = sanitize_filename(payload.filename)
-    user_dir = get_user_upload_dir(user_id)
-    user_path = (user_dir / safe_name).resolve()
-    legacy_path = (UPLOAD_DIR / safe_name).resolve()
-    if user_path.parent == user_dir and user_path.exists():
-        file_path = user_path
-        cache_key = f"{user_id}:{safe_name}"
-    elif legacy_path.parent == UPLOAD_DIR.resolve() and legacy_path.exists():
-        file_path = legacy_path
-        cache_key = safe_name
-    else:
-        raise HTTPException(status_code=404, detail=f"File '{safe_name}' not found. Upload it first.")
+    file_path, cache_key = resolve_user_file_path(safe_name, user_id)
 
     start_time = time.perf_counter()
     has_kannada_chars = bool(re.search(r"[\u0C80-\u0CFF]", payload.question))
@@ -893,23 +907,7 @@ def get_file_details(
 
     raw_filename = str(record.get("filename") or file_id)
     safe_name = sanitize_filename(raw_filename)
-    user_dir = get_user_upload_dir(user_id)
-    user_path = (user_dir / safe_name).resolve()
-    legacy_path = (UPLOAD_DIR / safe_name).resolve()
-
-    if user_path.parent == user_dir and user_path.exists():
-        file_path = user_path
-        cache_key = f"{user_id}:{safe_name}"
-    elif legacy_path.parent == UPLOAD_DIR.resolve() and legacy_path.exists():
-        file_path = legacy_path
-        cache_key = safe_name
-    else:
-        file_bytes = download_file_from_storage(safe_name, row_user_id=record.get("user_id"))
-        if not file_bytes:
-            raise HTTPException(status_code=404, detail="File contents not found in storage.")
-        user_path.write_bytes(file_bytes)
-        file_path = user_path
-        cache_key = f"{user_id}:{safe_name}"
+    file_path, cache_key = resolve_user_file_path(safe_name, user_id)
 
     df, _ = get_cached_dataframe_and_summary(cache_key, file_path)
     num_cols = [str(c) for c in df.select_dtypes(include="number").columns.tolist()]
