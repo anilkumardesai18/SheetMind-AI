@@ -12,9 +12,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Canvas } from "@react-three/fiber";
-import { Html, OrbitControls } from "@react-three/drei";
-import { Box, BarChart3, FilterX } from "lucide-react";
+import { BarChart3, FilterX, ListOrdered } from "lucide-react";
 import { useApp } from "../context/AppContext";
 
 const PALETTE = ["#0E5A3E", "#38BDF8", "#F59E0B", "#147A55", "#6366F1", "#10B981", "#EC4899", "#8B5CF6", "#14B8A6", "#F97316"];
@@ -93,47 +91,60 @@ function EChartsDonut({ items, lang, selectedItem, onSelectItem }) {
   return <div ref={chartRef} className="w-full h-56 cursor-pointer" />;
 }
 
-function Bar3DScene({ items, selectedItem, onSelectItem }) {
-  const [hovered, setHovered] = useState(null);
-  const maxVal = Math.max(...items.map((i) => Number(i.value) || 1), 1);
+function RankedLeaderboard({ items, selectedItem, onSelectItem }) {
+  const maxVal = Math.max(...items.map((i) => Number(i.value) || 0), 1);
 
   return (
-    <Canvas camera={{ position: [0, 3.2, Math.max(5.5, items.length * 1.15)], fov: 45 }} className="w-full h-64 rounded-xl bg-[#FFFDF7]">
-      <ambientLight intensity={0.75} />
-      <directionalLight position={[4, 6, 4]} intensity={0.9} />
-      <OrbitControls enableZoom={false} autoRotate autoRotateSpeed={1.6} />
+    <div className="h-56 overflow-y-auto pr-1 space-y-2">
       {items.map((item, idx) => {
         const fullName = item.full_name || item.name;
-        const h = Math.max(0.35, ((Number(item.value) || 0) / maxVal) * 2.8);
-        const x = (idx - (items.length - 1) / 2) * 1.3;
-        const isSelected = selectedItem === fullName;
-        const color = isSelected ? "#F59E0B" : PALETTE[idx % PALETTE.length];
+        const val = Number(item.value) || 0;
+        const widthPct = Math.max(4, Math.round((val / maxVal) * 100));
+        const isSelected = selectedItem && selectedItem === fullName;
+        const barColor = isSelected ? "#F59E0B" : PALETTE[idx % PALETTE.length];
+
         return (
-          <group key={`${fullName}-${idx}`} position={[x, h / 2, 0]}>
-            <mesh
-              onPointerOver={() => setHovered(item)}
-              onPointerOut={() => setHovered(null)}
-              onClick={() => onSelectItem && onSelectItem(selectedItem === fullName ? "" : fullName)}
-            >
-              <boxGeometry args={[0.72, h, 0.72]} />
-              <meshStandardMaterial color={color} opacity={selectedItem && !isSelected ? 0.45 : 1} transparent />
-            </mesh>
-            <Html position={[0, -h / 2 - 0.35, 0]} center>
-              <div className="text-[10px] font-semibold text-[#0B3D2E] whitespace-nowrap bg-white/90 px-1.5 py-0.5 rounded shadow-sm">
-                {item.name}
+          <button
+            key={`${fullName}-${idx}`}
+            type="button"
+            onClick={() => onSelectItem && onSelectItem(selectedItem === fullName ? "" : fullName)}
+            className={`w-full text-left rounded-xl p-2 border transition ${
+              isSelected
+                ? "bg-amber-50 border-amber-400 shadow-sm"
+                : selectedItem
+                  ? "bg-slate-50/70 border-slate-200 opacity-60 hover:opacity-100"
+                  : "bg-[#FFFDF7] border-amber-100 hover:border-[#0E5A3E]"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-xs mb-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className="w-5 h-5 rounded-md text-[10px] font-bold text-white flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: barColor }}
+                >
+                  #{idx + 1}
+                </span>
+                <span className="font-semibold text-[#0B3D2E] truncate" title={fullName}>
+                  {fullName}
+                </span>
               </div>
-            </Html>
-          </group>
+              <div className="shrink-0 text-right">
+                <span className="font-bold text-[#0B3D2E]">
+                  ₹{val.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                </span>
+                <span className="text-[10px] text-slate-500 ml-1">({item.percent}%)</span>
+              </div>
+            </div>
+            <div className="w-full h-1.5 bg-amber-100/70 rounded-full overflow-hidden">
+              <div
+                className="h-full rounded-full transition-all duration-500"
+                style={{ width: `${widthPct}%`, backgroundColor: barColor }}
+              />
+            </div>
+          </button>
         );
       })}
-      {hovered ? (
-        <Html position={[0, 2.9, 0]} center>
-          <div className="bg-[#0B3D2E] text-white text-[11px] px-2.5 py-1 rounded-lg shadow whitespace-nowrap">
-            {hovered.full_name || hovered.name}: ₹{Number(hovered.value).toLocaleString("en-IN")} ({hovered.percent}%)
-          </div>
-        </Html>
-      ) : null}
-    </Canvas>
+    </div>
   );
 }
 
@@ -148,7 +159,7 @@ export default function Charts({
   const { lang, t } = useApp();
   const [period, setPeriod] = useState("Week");
   const [topN, setTopN] = useState(5);
-  const [viewMode, setViewMode] = useState("2d");
+  const [viewMode, setViewMode] = useState("bar");
 
   const trendData = useMemo(() => {
     const raw = Array.isArray(summary?.trend) && summary.trend.length ? summary.trend : [summary?.total_sales || 0];
@@ -221,9 +232,9 @@ export default function Charts({
         <div className="flex items-center gap-1 bg-[#FFF8E7] p-0.5 rounded-lg border border-amber-200">
           <button
             type="button"
-            onClick={() => setViewMode("2d")}
+            onClick={() => setViewMode("bar")}
             className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md transition ${
-              viewMode === "2d" ? "bg-[#0E5A3E] text-white shadow-sm" : "text-slate-600 hover:text-[#0B3D2E]"
+              viewMode === "bar" ? "bg-[#0E5A3E] text-white shadow-sm" : "text-slate-600 hover:text-[#0B3D2E]"
             }`}
           >
             <BarChart3 size={13} />
@@ -231,12 +242,12 @@ export default function Charts({
           </button>
           <button
             type="button"
-            onClick={() => setViewMode("3d")}
+            onClick={() => setViewMode("rank")}
             className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-md transition ${
-              viewMode === "3d" ? "bg-[#0E5A3E] text-white shadow-sm" : "text-slate-600 hover:text-[#0B3D2E]"
+              viewMode === "rank" ? "bg-[#0E5A3E] text-white shadow-sm" : "text-slate-600 hover:text-[#0B3D2E]"
             }`}
           >
-            <Box size={13} />
+            <ListOrdered size={13} />
             <span>{t("view_3d")}</span>
           </button>
         </div>
@@ -290,16 +301,16 @@ export default function Charts({
           )}
         </div>
 
-        {/* c) 2D Interactive Bar OR 3D Bar Showcase */}
+        {/* c) Interactive Bar Chart OR Ranked Leaderboard */}
         <div className="bg-white card-20 border border-amber-200/80 p-4 shadow-sm">
           <div className="flex items-center justify-between gap-2 mb-2">
             <h4 className="text-sm font-bold text-[#0B3D2E]">
-              {viewMode === "3d" ? t("top_items_3d") : t("best_days")}
+              {viewMode === "rank" ? t("ranked_items") : t("best_days")}
             </h4>
-            <span className="text-[10px] text-slate-400">Click bar to filter</span>
+            <span className="text-[10px] text-slate-400">Click to filter</span>
           </div>
-          {viewMode === "3d" && items.length > 0 ? (
-            <Bar3DScene items={items.slice(0, 6)} selectedItem={selectedItem} onSelectItem={onSelectItem} />
+          {viewMode === "rank" && items.length > 0 ? (
+            <RankedLeaderboard items={items} selectedItem={selectedItem} onSelectItem={onSelectItem} />
           ) : (
             <div className="w-full h-56">
               <ResponsiveContainer width="100%" height="100%">

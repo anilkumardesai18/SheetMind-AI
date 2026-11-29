@@ -82,8 +82,9 @@ export const I18N = {
     showing_rows: "Showing",
     of_rows: "of",
     rows_label: "rows",
-    view_2d: "2D Interactive",
-    view_3d: "3D View",
+    view_2d: "Bar Chart",
+    view_3d: "Leaderboard",
+    ranked_items: "Top Items Leaderboard",
     metric_label: "Metric",
   },
   kn: {
@@ -169,8 +170,9 @@ export const I18N = {
     showing_rows: "ತೋರಿಸುತ್ತಿದೆ",
     of_rows: "/",
     rows_label: "ಸಾಲುಗಳು",
-    view_2d: "2D ಚಾರ್ಟ್",
-    view_3d: "3D ನೋಟ",
+    view_2d: "ಬಾರ್ ಚಾರ್ಟ್",
+    view_3d: "ರ‍್ಯಾಂಕ್ ಪಟ್ಟಿ",
+    ranked_items: "ಅಗ್ರ ವಸ್ತುಗಳ ಪಟ್ಟಿ",
     metric_label: "ಮಾಪನ",
   },
 };
