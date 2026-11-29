@@ -1,56 +1,163 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { LogOut, Pencil, Save, X } from "lucide-react";
 import Layout from "../components/Layout";
 import { useApp } from "../context/AppContext";
+import { useAuth } from "../context/AuthContext";
 
 export default function Profile() {
-  const { lang, setLang, theme, toggleTheme, shopName, setShopName, dbConnected, setActiveFileId, showToast, t } = useApp();
-  const [nameInput, setNameInput] = useState(shopName);
+  const navigate = useNavigate();
+  const { lang, setLang, theme, toggleTheme, setShopName, dbConnected, showToast, t } = useApp();
+  const { user, signOut, updateProfileMetadata } = useAuth();
+
+  const meta = user?.user_metadata || {};
+  const email = user?.email || "";
+  const [editing, setEditing] = useState(false);
+  const [shopInput, setShopInput] = useState(meta.shop_name || "");
+  const [ownerInput, setOwnerInput] = useState(meta.owner_name || "");
+  const [phoneInput, setPhoneInput] = useState(meta.phone || "");
+  const [saving, setSaving] = useState(false);
   const [notifOn, setNotifOn] = useState(true);
 
-  const handleClear = () => {
-    localStorage.clear();
-    setLang("en");
-    setActiveFileId("");
-    setNameInput("Anil Kumar Kirana");
-    setShopName("Anil Kumar Kirana");
-    showToast("Local data cleared!");
+  useEffect(() => {
+    setShopInput(meta.shop_name || "");
+    setOwnerInput(meta.owner_name || "");
+    setPhoneInput(meta.phone || "");
+  }, [meta.shop_name, meta.owner_name, meta.phone]);
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    const cleanPhone = phoneInput.replace(/\D/g, "");
+    if (cleanPhone && !/^\d{10}$/.test(cleanPhone)) {
+      showToast("Phone number must be 10 digits", true);
+      return;
+    }
+    setSaving(true);
+    try {
+      await updateProfileMetadata({
+        shop_name: shopInput,
+        owner_name: ownerInput,
+        phone: cleanPhone,
+      });
+      if (shopInput.trim()) setShopName(shopInput.trim());
+      setEditing(false);
+      showToast("Profile updated!");
+    } catch (err) {
+      showToast(err.message || "Update failed", true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await signOut();
+    showToast("Logged out");
+    navigate("/login", { replace: true });
   };
 
   return (
     <Layout titleKey="profile_title" subKey="profile_loc">
-      <section className="bg-white card-20 border border-amber-200/80 shadow-sm p-5 flex flex-col sm:flex-row items-center gap-4 max-w-[900px]">
-        <img src="/assets/shopkeeper.png" alt="Anil Kumar" className="w-20 h-20 rounded-full object-cover object-top border-2 border-[#0E5A3E] bg-[#FFF8E7]" />
-        <div className="text-center sm:text-left flex-1">
-          <h3 className="text-lg font-bold text-[#0B3D2E]">
-            Anil Kumar — <span>{t("user_role")}</span>
-          </h3>
-          <p className="text-xs sm:text-sm text-slate-600">{t("profile_loc")}</p>
+      <section className="bg-white card-20 border border-amber-200/80 shadow-sm p-5 flex flex-col sm:flex-row items-center justify-between gap-4 max-w-[900px]">
+        <div className="flex flex-col sm:flex-row items-center gap-4">
+          <img
+            src="/assets/shopkeeper.png"
+            alt={meta.owner_name || "Shopkeeper"}
+            className="w-20 h-20 rounded-full object-cover object-top border-2 border-[#0E5A3E] bg-[#FFF8E7]"
+          />
+          <div className="text-center sm:text-left">
+            <h3 className="text-lg font-bold text-[#0B3D2E]">
+              {meta.owner_name || "Shopkeeper"} — <span>{meta.shop_name || t("user_role")}</span>
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-600">{email}</p>
+            {meta.phone ? <p className="text-xs text-slate-500 mt-0.5">Phone: {meta.phone}</p> : null}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setEditing((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#FFF8E7] hover:bg-amber-100 text-[#0B3D2E] border border-amber-200 transition"
+          >
+            {editing ? <X size={15} /> : <Pencil size={15} />}
+            <span>{editing ? "Cancel" : "Edit"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition"
+          >
+            <LogOut size={15} />
+            <span>Logout</span>
+          </button>
         </div>
       </section>
 
-      <section className="bg-white card-20 border border-amber-200/80 shadow-sm divide-y divide-amber-100 max-w-[900px]">
-        <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {editing ? (
+        <form
+          onSubmit={handleSaveProfile}
+          className="bg-white card-20 border border-amber-200/80 shadow-sm p-5 max-w-[900px] grid grid-cols-1 sm:grid-cols-3 gap-3"
+        >
           <div>
-            <p className="text-sm font-bold text-[#0B3D2E]">{t("shop_name_label")}</p>
-            <p className="text-xs text-slate-500">Shown on your reports and exports</p>
-          </div>
-          <div className="flex items-center gap-2">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Shop Name</label>
             <input
               type="text"
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              className="rounded-xl border border-amber-200 bg-[#FFFDF7] px-3 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#0E5A3E]"
+              required
+              value={shopInput}
+              onChange={(e) => setShopInput(e.target.value)}
+              className="w-full rounded-xl border border-amber-200 bg-[#FFFDF7] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0E5A3E]"
             />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Owner Name</label>
+            <input
+              type="text"
+              required
+              value={ownerInput}
+              onChange={(e) => setOwnerInput(e.target.value)}
+              className="w-full rounded-xl border border-amber-200 bg-[#FFFDF7] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0E5A3E]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Phone (10-digit)</label>
+            <input
+              type="tel"
+              maxLength={10}
+              value={phoneInput}
+              onChange={(e) => setPhoneInput(e.target.value.replace(/\D/g, "").slice(0, 10))}
+              className="w-full rounded-xl border border-amber-200 bg-[#FFFDF7] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#0E5A3E]"
+            />
+          </div>
+          <div className="sm:col-span-3 flex justify-end">
             <button
-              type="button"
-              onClick={() => {
-                setShopName(nameInput);
-                showToast(`Shop name saved: ${nameInput}`);
-              }}
-              className="bg-[#0E5A3E] hover:bg-[#0B3D2E] text-white text-xs font-semibold px-4 py-2 rounded-xl transition"
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 bg-[#0E5A3E] hover:bg-[#0B3D2E] disabled:opacity-60 text-white text-xs font-semibold px-4 py-2 rounded-xl transition"
             >
-              {t("save_btn")}
+              <Save size={15} />
+              <span>{saving ? "Saving..." : t("save_btn")}</span>
             </button>
+          </div>
+        </form>
+      ) : null}
+
+      <section className="bg-white card-20 border border-amber-200/80 shadow-sm divide-y divide-amber-100 max-w-[900px]">
+        <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
+          <div>
+            <span className="text-slate-500 block text-xs">Shop Name</span>
+            <strong className="text-[#0B3D2E]">{meta.shop_name || "-"}</strong>
+          </div>
+          <div>
+            <span className="text-slate-500 block text-xs">Owner Name</span>
+            <strong className="text-[#0B3D2E]">{meta.owner_name || "-"}</strong>
+          </div>
+          <div>
+            <span className="text-slate-500 block text-xs">Phone</span>
+            <strong className="text-[#0B3D2E]">{meta.phone || "-"}</strong>
+          </div>
+          <div>
+            <span className="text-slate-500 block text-xs">Email</span>
+            <strong className="text-[#0B3D2E]">{email || "-"}</strong>
           </div>
         </div>
 
@@ -116,21 +223,6 @@ export default function Profile() {
 
         <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-bold text-[#0B3D2E]">{t("help_label")}</p>
-            <p className="text-xs text-slate-500">Quick guides &amp; WhatsApp daily report support</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={() => showToast("FAQ: Coming in Phase 3")} className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700">
-              FAQ
-            </button>
-            <button type="button" onClick={() => showToast("WhatsApp Daily Report: Coming in Phase 3")} className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#0E5A3E] text-white">
-              WhatsApp
-            </button>
-          </div>
-        </div>
-
-        <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
-          <div>
             <p className="text-sm font-bold text-[#0B3D2E]">{t("database_label")}</p>
             <p className="text-xs text-slate-500">Supabase PostgreSQL &amp; Storage (sheetmind-files)</p>
           </div>
@@ -144,22 +236,7 @@ export default function Profile() {
             {dbConnected ? "DB Connected" : "DB Offline"}
           </span>
         </div>
-
-        <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-bold text-rose-700">{t("clear_session")}</p>
-            <p className="text-xs text-slate-500">Clears active file, shop name, and language from browser storage</p>
-          </div>
-          <button
-            type="button"
-            onClick={handleClear}
-            className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold px-4 py-2 rounded-xl transition"
-          >
-            {t("logout_clear")}
-          </button>
-        </div>
       </section>
     </Layout>
   );
 }
-

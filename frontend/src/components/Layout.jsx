@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   BarChart2,
@@ -14,12 +14,23 @@ import {
   Sun,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { useAuth } from "../context/AuthContext";
 import LanguageToggle from "./LanguageToggle";
 import FloatingAI from "./FloatingAI";
+
+let hasPlayedShellIntro = false;
 
 export default function Layout({ titleKey = "welcome_title", subKey = "welcome_sub", children }) {
   const { pathname } = useLocation();
   const { files, chats, dbConnected, toggleTheme, showToast, toasts, t } = useApp();
+  const { user } = useAuth();
+  const ownerName = user?.user_metadata?.owner_name || user?.email || "Shopkeeper";
+  const shopSub = user?.user_metadata?.shop_name || t("user_role");
+  const [animateShell] = useState(() => !hasPlayedShellIntro);
+
+  useEffect(() => {
+    hasPlayedShellIntro = true;
+  }, []);
 
   const isActive = (path) => pathname === path;
 
@@ -36,7 +47,11 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
   return (
     <div className="min-h-screen flex">
       {/* Desktop Sidebar (#0B3D2E) */}
-      <aside className="hidden md:flex bg-[#0B3D2E] text-white md:w-64 shrink-0 min-h-screen sticky top-0 h-screen flex-col justify-between z-30 select-none">
+      <aside
+        className={`hidden md:flex bg-[#0B3D2E] text-white md:w-64 shrink-0 min-h-screen sticky top-0 h-screen flex-col justify-between z-30 select-none ${
+          animateShell ? "sm-sidebar-in" : ""
+        }`}
+      >
         <div>
           <Link to="/" className="px-5 py-5 flex items-center gap-3 border-b border-white/10">
             <div className="w-10 h-10 rounded-xl bg-[#0E5A3E] border border-emerald-400/30 flex items-center justify-center shrink-0 shadow-sm text-emerald-300">
@@ -49,14 +64,22 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
           </Link>
 
           <nav className="px-3 py-4 space-y-1.5">
-            <Link to="/" className={navCls("/")}>
+            <Link
+              to="/"
+              className={`${navCls("/")} ${animateShell ? "sm-nav-in" : ""}`}
+              style={animateShell ? { animationDelay: "60ms" } : undefined}
+            >
               <span className="flex items-center gap-3">
                 <House size={22} />
                 <span>{t("nav_home")}</span>
               </span>
             </Link>
 
-            <Link to="/insights" className={navCls("/insights")}>
+            <Link
+              to="/insights"
+              className={`${navCls("/insights")} ${animateShell ? "sm-nav-in" : ""}`}
+              style={animateShell ? { animationDelay: "100ms" } : undefined}
+            >
               <span className="flex items-center gap-3">
                 <FileText size={22} />
                 <span>{t("nav_reports")}</span>
@@ -66,7 +89,11 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
               </span>
             </Link>
 
-            <Link to="/files" className={navCls("/files")}>
+            <Link
+              to="/files"
+              className={`${navCls("/files")} ${animateShell ? "sm-nav-in" : ""}`}
+              style={animateShell ? { animationDelay: "140ms" } : undefined}
+            >
               <span className="flex items-center gap-3">
                 <Folder size={22} />
                 <span>{t("nav_files")}</span>
@@ -76,14 +103,22 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
               </span>
             </Link>
 
-            <Link to="/snap" className={navCls("/snap")}>
+            <Link
+              to="/snap"
+              className={`${navCls("/snap")} ${animateShell ? "sm-nav-in" : ""}`}
+              style={animateShell ? { animationDelay: "180ms" } : undefined}
+            >
               <span className="flex items-center gap-3">
                 <Camera size={22} />
                 <span>{t("nav_snap")}</span>
               </span>
             </Link>
 
-            <Link to="/profile" className={navCls("/profile")}>
+            <Link
+              to="/profile"
+              className={`${navCls("/profile")} ${animateShell ? "sm-nav-in" : ""}`}
+              style={animateShell ? { animationDelay: "220ms" } : undefined}
+            >
               <span className="flex items-center gap-3">
                 <Settings size={22} />
                 <span>{t("nav_settings")}</span>
@@ -93,7 +128,10 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
             <button
               type="button"
               onClick={() => showToast("Help & Support: Coming in Phase 3")}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-white/85 hover:bg-white/10 hover:text-white text-sm transition"
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-white/85 hover:bg-white/10 hover:text-white text-sm transition ${
+                animateShell ? "sm-nav-in" : ""
+              }`}
+              style={animateShell ? { animationDelay: "260ms" } : undefined}
             >
               <HelpCircle size={22} />
               <span>{t("nav_help")}</span>
@@ -101,7 +139,10 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
           </nav>
         </div>
 
-        <div className="px-3 pb-4 space-y-3">
+        <div
+          className={`px-3 pb-4 space-y-3 ${animateShell ? "sm-fade-up" : ""}`}
+          style={animateShell ? { animationDelay: "300ms" } : undefined}
+        >
           <div className="rounded-2xl bg-[#0E5A3E]/90 border border-emerald-400/20 p-3.5 text-center space-y-2">
             <p className="text-xs font-bold text-white leading-snug">{t("karnataka_title")}</p>
             <p className="text-[11px] text-emerald-100/85">{t("karnataka_sub")}</p>
@@ -117,10 +158,10 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
           </div>
 
           <Link to="/profile" className="flex items-center gap-2.5 px-2 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 transition">
-            <img src="/assets/shopkeeper.png" alt="Anil Kumar" className="w-9 h-9 rounded-full object-cover object-top border border-amber-300 shrink-0" />
+            <img src="/assets/shopkeeper.png" alt={ownerName} className="w-9 h-9 rounded-full object-cover object-top border border-amber-300 shrink-0" />
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-white truncate">Anil Kumar</p>
-              <p className="text-[11px] text-emerald-200/75 truncate">{t("user_role")}</p>
+              <p className="text-xs font-semibold text-white truncate">{ownerName}</p>
+              <p className="text-[11px] text-emerald-200/75 truncate">{shopSub}</p>
             </div>
           </Link>
         </div>
@@ -128,7 +169,7 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="px-3 sm:px-7 pt-4 pb-2 flex flex-wrap items-center justify-between gap-3">
+        <header className="sm-header-down px-3 sm:px-7 pt-4 pb-2 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center text-[#0B3D2E] shadow-sm shrink-0">
               <Store size={22} />

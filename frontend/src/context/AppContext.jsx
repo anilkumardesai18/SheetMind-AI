@@ -1,12 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { translate } from "../i18n";
-import { DEMO_DATASET } from "../data/demo";
+import { useAuth } from "./AuthContext";
 
 export const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 
 const AppContext = createContext(null);
 
 export function AppProvider({ children }) {
+  const { accessToken, user } = useAuth();
   const [lang, setLangState] = useState(() => localStorage.getItem("lang") || "en");
   const [theme, setThemeState] = useState(() => localStorage.getItem("theme") || "light");
   const [shopName, setShopNameState] = useState(() => localStorage.getItem("shopName") || "Anil Kumar Kirana");
@@ -63,12 +64,32 @@ export function AppProvider({ children }) {
     else localStorage.removeItem("activeFileId");
   }, []);
 
+  useEffect(() => {
+    if (user?.user_metadata?.shop_name) {
+      setShopNameState(user.user_metadata.shop_name);
+    }
+  }, [user]);
+
+  const authHeaders = useCallback(
+    (extra = {}) => (accessToken ? { ...extra, Authorization: `Bearer ${accessToken}` } : extra),
+    [accessToken]
+  );
+
   const refreshFiles = useCallback(async () => {
+    if (!accessToken) {
+      setFiles([]);
+      setChats([]);
+      setDbConnected(false);
+      return [];
+    }
     setLoadingFiles(true);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
-      const res = await fetch(`${API_URL}/history?limit=50`, { signal: controller.signal });
+      const res = await fetch(`${API_URL}/history?limit=50`, {
+        headers: authHeaders(),
+        signal: controller.signal,
+      });
       if (!res.ok) throw new Error("History fetch failed");
       const data = await res.json();
       const uploads = Array.isArray(data.uploads) ? data.uploads : [];
@@ -78,18 +99,12 @@ export function AppProvider({ children }) {
       return uploads;
     } catch {
       setDbConnected(false);
-      setFiles((prev) => {
-        if (prev.length > 0 && !prev.every((f) => f.isDemo)) {
-          return prev;
-        }
-        return [DEMO_DATASET];
-      });
       return [];
     } finally {
       clearTimeout(timer);
       setLoadingFiles(false);
     }
-  }, []);
+  }, [accessToken, authHeaders]);
 
   useEffect(() => {
     refreshFiles();
@@ -99,7 +114,11 @@ export function AppProvider({ children }) {
     async (file) => {
       const fd = new FormData();
       fd.append("file", file);
-      const res = await fetch(`${API_URL}/upload`, { method: "POST", body: fd });
+      const res = await fetch(`${API_URL}/upload`, {
+        method: "POST",
+        headers: authHeaders(),
+        body: fd,
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Upload failed");
       const fid = String(data.file_id || data.filename);
@@ -107,19 +126,22 @@ export function AppProvider({ children }) {
       await refreshFiles();
       return data;
     },
-    [setActiveFileId, refreshFiles]
+    [authHeaders, setActiveFileId, refreshFiles]
   );
 
   const deleteFile = useCallback(
     async (fileId) => {
-      const res = await fetch(`${API_URL}/files/${encodeURIComponent(fileId)}`, { method: "DELETE" });
+      const res = await fetch(`${API_URL}/files/${encodeURIComponent(fileId)}`, {
+        method: "DELETE",
+        headers: authHeaders(),
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Delete failed");
       if (activeFileId === fileId) setActiveFileId("");
       await refreshFiles();
       return data;
     },
-    [activeFileId, setActiveFileId, refreshFiles]
+    [authHeaders, activeFileId, setActiveFileId, refreshFiles]
   );
 
   const askAI = useCallback(
@@ -129,7 +151,7 @@ export function AppProvider({ children }) {
       try {
         const res = await fetch(`${API_URL}/ask`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders({ "Content-Type": "application/json" }),
           signal: controller.signal,
           body: JSON.stringify({ question: question.trim(), filename, language: lang }),
         });
@@ -141,7 +163,7 @@ export function AppProvider({ children }) {
         clearTimeout(timer);
       }
     },
-    [lang, refreshFiles]
+    [authHeaders, lang, refreshFiles]
   );
 
   const openAiChat = useCallback((prefill = "") => {

@@ -51,3 +51,151 @@ html.dark select {
 .kirana-bg {
   background: linear-gradient(135deg, #FAF0D7 0%, #FFF6DF 60%, #F3E5C3 100%);
 }
+
+/* Hover micro-interactions */
+.sm-hover-lift {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
+}
+.sm-hover-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px -8px rgba(11, 61, 46, 0.14);
+}
+
+/* Smooth page-load entrance choreography (respects reduced motion) */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes smSidebarIn {
+    from {
+      opacity: 0;
+      transform: translateX(-24px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes smNavIn {
+    from {
+      opacity: 0;
+      transform: translateX(-12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes smHeaderDown {
+    from {
+      opacity: 0;
+      transform: translateY(-14px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes smCardReveal {
+    from {
+      opacity: 0;
+      transform: translateY(18px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes smFadeUp {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes smCloudBounce {
+    0% {
+      transform: translateY(0) scale(1);
+    }
+    45% {
+      transform: translateY(-6px) scale(1.08);
+    }
+    100% {
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes smBarGrow {
+    from {
+      transform: scaleY(0);
+    }
+    to {
+      transform: scaleY(1);
+    }
+  }
+
+  @keyframes smBtnPop {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes smFabSpring {
+    from {
+      opacity: 0;
+      transform: scale(0);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  .sm-sidebar-in {
+    animation: smSidebarIn 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .sm-nav-in {
+    animation: smNavIn 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .sm-header-down {
+    animation: smHeaderDown 350ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
+  }
+
+  .sm-card-reveal {
+    animation: smCardReveal 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .sm-fade-up {
+    animation: smFadeUp 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .sm-cloud-bounce {
+    animation: smCloudBounce 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .sm-bar-grow {
+    transform-box: fill-box;
+    transform-origin: bottom;
+    animation: smBarGrow 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .sm-btn-pop {
+    animation: smBtnPop 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .sm-fab-spring {
+    animation: smFabSpring 300ms cubic-bezier(0.34, 1.56, 0.64, 1) 750ms both;
+  }
+}

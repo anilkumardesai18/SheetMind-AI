@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Camera, Folder, Trash2 } from "lucide-react";
 import Layout from "../components/Layout";
 import { API_URL, useApp } from "../context/AppContext";
+import { useAuth } from "../context/AuthContext";
 import { useFiles } from "../hooks/useFiles";
 
 export default function Snap() {
@@ -10,6 +11,7 @@ export default function Snap() {
   const cameraRef = useRef(null);
   const galleryRef = useRef(null);
   const { lang, setActiveFileId, showToast, t } = useApp();
+  const { accessToken } = useAuth();
   const { files, refetch } = useFiles();
 
   const [photoFile, setPhotoFile] = useState(null);
@@ -34,7 +36,11 @@ export default function Snap() {
     try {
       const fd = new FormData();
       fd.append("file", photoFile);
-      const res = await fetch(`${API_URL}/photo-to-excel`, { method: "POST", body: fd });
+      const res = await fetch(`${API_URL}/photo-to-excel`, {
+        method: "POST",
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+        body: fd,
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "OCR failed");
 
@@ -82,7 +88,10 @@ export default function Snap() {
     try {
       const res = await fetch(`${API_URL}/save-ocr-excel`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         body: JSON.stringify({ filename: filename.trim() || "handwritten_bill.xlsx", items: clean }),
       });
       const data = await res.json();

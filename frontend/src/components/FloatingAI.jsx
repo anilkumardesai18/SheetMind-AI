@@ -76,7 +76,7 @@ export default function FloatingAI() {
         type="button"
         onClick={() => setAiOpen(!aiOpen)}
         aria-label="Open SheetMind-AI Chat"
-        className="fixed bottom-[100px] right-4 md:bottom-6 md:right-6 z-[999] w-[60px] h-[60px] rounded-full bg-[#0E5A3E] hover:bg-[#0B3D2E] text-white shadow-[0_10px_25px_rgba(11,61,46,0.35)] flex items-center justify-center active:scale-95 transition-transform"
+        className="sm-fab-spring fixed bottom-[100px] right-4 md:bottom-6 md:right-6 z-[999] w-[60px] h-[60px] rounded-full bg-[#0E5A3E] hover:bg-[#0B3D2E] text-white shadow-[0_10px_25px_rgba(11,61,46,0.35)] flex items-center justify-center active:scale-95 transition-transform"
       >
         <MessageCircle size={26} />
       </button>

@@ -10,7 +10,7 @@ import google.generativeai as genai
 import pandas as pd
 import plotly.graph_objects as go
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -117,6 +117,41 @@ def root() -> dict[str, str]:
 @app.api_route("/health", methods=["GET", "HEAD"])
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+def get_current_user(authorization: str | None = Header(default=None)) -> str:
+    """Verify Supabase Bearer JWT token and return authenticated user_id."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Authentication required.")
+
+    token = authorization.split(" ", 1)[1].strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Invalid authorization token.")
+
+    client = get_supabase_client()
+    if client is None:
+        raise HTTPException(status_code=500, detail="Supabase is not configured.")
+
+    try:
+        user_res = client.auth.get_user(token)
+        user = getattr(user_res, "user", None)
+        if not user or not getattr(user, "id", None):
+            raise HTTPException(status_code=401, detail="Invalid or expired session.")
+        return str(user.id)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Invalid or expired session.") from exc
+
+
+def get_user_upload_dir(user_id: str) -> Path:
+    """Return per-user upload directory inside UPLOAD_DIR."""
+    safe_uid = re.sub(r"[^a-zA-Z0-9_-]", "", user_id)
+    user_dir = (UPLOAD_DIR / safe_uid).resolve()
+    if user_dir.parent != UPLOAD_DIR.resolve():
+        raise HTTPException(status_code=400, detail="Invalid user id.")
+    user_dir.mkdir(parents=True, exist_ok=True)
+    return user_dir
 
 
 class AskRequest(BaseModel):
@@ -507,7 +542,10 @@ def compute_ui_insights(df: pd.DataFrame) -> dict[str, Any]:
 
 
 @app.post("/upload")
-async def upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
+async def upload_file(
+    file: UploadFile = File(...),
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
     if not file.filename:
         raise HTTPException(status_code=400, detail="No file provided.")
 
@@ -519,8 +557,9 @@ async def upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
             detail="Unsupported file format. Please upload a .csv, .xlsx, or .xls file.",
         )
 
-    dest_path = (UPLOAD_DIR / safe_name).resolve()
-    if dest_path.parent != UPLOAD_DIR.resolve():
+    user_dir = get_user_upload_dir(user_id)
+    dest_path = (user_dir / safe_name).resolve()
+    if dest_path.parent != user_dir:
         raise HTTPException(status_code=400, detail="Invalid file path.")
 
     contents = await file.read()
@@ -536,8 +575,9 @@ async def upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not read file: {exc}") from exc
 
-    DATAFRAME_CACHE[safe_name] = df
-    SUMMARY_CACHE[safe_name] = compute_dataset_summary(df)
+    cache_key = f"{user_id}:{safe_name}"
+    DATAFRAME_CACHE[cache_key] = df
+    SUMMARY_CACHE[cache_key] = compute_dataset_summary(df)
     preview_rows = json.loads(df.head(5).to_json(orient="records", date_format="iso"))
     col_names = [str(col) for col in df.columns]
 
@@ -546,6 +586,7 @@ async def upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
         filename=safe_name,
         contents=contents,
         content_type=file.content_type or "application/octet-stream",
+        user_id=user_id,
     )
     upload_row = save_upload_metadata(
         filename=safe_name,
@@ -554,6 +595,7 @@ async def upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
         row_count=int(df.shape[0]),
         col_count=int(df.shape[1]),
         summary_json=insights,
+        user_id=user_id,
     )
     file_id = str((upload_row or {}).get("id") or safe_name)
 
@@ -571,7 +613,10 @@ async def upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
 
 
 @app.post("/ask")
-def ask_question(payload: AskRequest) -> dict[str, Any]:
+def ask_question(
+    payload: AskRequest,
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key or api_key == "your_google_gemini_api_key_here":
         raise HTTPException(
@@ -580,8 +625,16 @@ def ask_question(payload: AskRequest) -> dict[str, Any]:
         )
 
     safe_name = sanitize_filename(payload.filename)
-    file_path = (UPLOAD_DIR / safe_name).resolve()
-    if file_path.parent != UPLOAD_DIR.resolve() or not file_path.exists():
+    user_dir = get_user_upload_dir(user_id)
+    user_path = (user_dir / safe_name).resolve()
+    legacy_path = (UPLOAD_DIR / safe_name).resolve()
+    if user_path.parent == user_dir and user_path.exists():
+        file_path = user_path
+        cache_key = f"{user_id}:{safe_name}"
+    elif legacy_path.parent == UPLOAD_DIR.resolve() and legacy_path.exists():
+        file_path = legacy_path
+        cache_key = safe_name
+    else:
         raise HTTPException(status_code=404, detail=f"File '{safe_name}' not found. Upload it first.")
 
     start_time = time.perf_counter()
@@ -593,7 +646,7 @@ def ask_question(payload: AskRequest) -> dict[str, Any]:
         else "Answer in clear, concise English."
     )
 
-    df, summary = get_cached_dataframe_and_summary(safe_name, file_path)
+    df, summary = get_cached_dataframe_and_summary(cache_key, file_path)
     summary_text = format_cached_summary_for_prompt(summary)
     pandas_first = try_pandas_first(df, payload.question)
 
@@ -700,6 +753,7 @@ Return ONLY valid JSON:
         answer=answer,
         chart_type=final_chart_type,
         language=detected_lang,
+        user_id=user_id,
     )
 
     return {
@@ -716,6 +770,7 @@ async def voice_ask(
     audio: UploadFile = File(...),
     filename: str = Form(...),
     language: str = Form("en"),
+    user_id: str = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Transcribe an audio question (Kannada or English) and answer via /ask logic."""
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -755,7 +810,7 @@ async def voice_ask(
     if not transcript:
         raise HTTPException(status_code=502, detail=f"Voice transcription failed: {last_exc}")
 
-    ask_res = ask_question(AskRequest(question=transcript, filename=filename))
+    ask_res = ask_question(AskRequest(question=transcript, filename=filename), user_id=user_id)
     return {
         "transcript": transcript,
         "answer": ask_res["answer"],
@@ -767,9 +822,12 @@ async def voice_ask(
 
 
 @app.get("/history")
-def get_history(limit: int = 50) -> dict[str, Any]:
+def get_history(
+    limit: int = 50,
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
     """Return past uploads and chat Q&A history from Supabase (sorted newest first)."""
-    data = fetch_history(limit=limit)
+    data = fetch_history(limit=limit, user_id=user_id)
     uploads = []
     for u in data.get("uploads", []):
         item = dict(u)
@@ -783,21 +841,28 @@ def get_history(limit: int = 50) -> dict[str, Any]:
 
 
 @app.delete("/files/{file_id}")
-def delete_file(file_id: str) -> dict[str, Any]:
+def delete_file(
+    file_id: str,
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
     """Delete file metadata, Storage object, and related chat history."""
-    result = delete_file_record(file_id)
+    result = delete_file_record(file_id, user_id=user_id)
     if not result.get("deleted"):
         err = result.get("error", "File not found.")
-        status = 404 if "not found" in err.lower() else 500
+        status = int(result.get("status") or (404 if "not found" in err.lower() else 500))
         raise HTTPException(status_code=status, detail=err)
 
     fname = result.get("filename")
     if fname:
-        DATAFRAME_CACHE.pop(fname, None)
-        SUMMARY_CACHE.pop(fname, None)
-        local_path = (UPLOAD_DIR / sanitize_filename(fname)).resolve()
-        if local_path.parent == UPLOAD_DIR.resolve() and local_path.exists():
-            local_path.unlink(missing_ok=True)
+        safe_fname = sanitize_filename(fname)
+        DATAFRAME_CACHE.pop(f"{user_id}:{safe_fname}", None)
+        SUMMARY_CACHE.pop(f"{user_id}:{safe_fname}", None)
+        DATAFRAME_CACHE.pop(safe_fname, None)
+        SUMMARY_CACHE.pop(safe_fname, None)
+        user_dir = get_user_upload_dir(user_id)
+        user_path = (user_dir / safe_fname).resolve()
+        if user_path.parent == user_dir and user_path.exists():
+            user_path.unlink(missing_ok=True)
 
     return {"deleted": True, "id": file_id, "filename": fname}
 
@@ -927,14 +992,18 @@ class SaveOcrExcelRequest(BaseModel):
 
 
 @app.post("/save-ocr-excel")
-def save_ocr_excel(payload: SaveOcrExcelRequest) -> dict[str, Any]:
+def save_ocr_excel(
+    payload: SaveOcrExcelRequest,
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
     """Create .xlsx from edited OCR items, upload to Supabase Storage, and save in uploads table."""
     safe_name = sanitize_filename(payload.filename)
     if not safe_name.lower().endswith(".xlsx"):
         safe_name = f"{Path(safe_name).stem}.xlsx"
 
-    dest_path = (UPLOAD_DIR / safe_name).resolve()
-    if dest_path.parent != UPLOAD_DIR.resolve():
+    user_dir = get_user_upload_dir(user_id)
+    dest_path = (user_dir / safe_name).resolve()
+    if dest_path.parent != user_dir:
         raise HTTPException(status_code=400, detail="Invalid file path.")
 
     rows = [
@@ -953,8 +1022,9 @@ def save_ocr_excel(payload: SaveOcrExcelRequest) -> dict[str, Any]:
     df = pd.DataFrame(rows)
     df.to_excel(dest_path, index=False, engine="openpyxl")
 
-    DATAFRAME_CACHE[safe_name] = df
-    SUMMARY_CACHE[safe_name] = compute_dataset_summary(df)
+    cache_key = f"{user_id}:{safe_name}"
+    DATAFRAME_CACHE[cache_key] = df
+    SUMMARY_CACHE[cache_key] = compute_dataset_summary(df)
     col_names = [str(c) for c in df.columns]
     insights = compute_ui_insights(df)
     xlsx_bytes = dest_path.read_bytes()
@@ -963,6 +1033,7 @@ def save_ocr_excel(payload: SaveOcrExcelRequest) -> dict[str, Any]:
         filename=safe_name,
         contents=xlsx_bytes,
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        user_id=user_id,
     )
     upload_row = save_upload_metadata(
         filename=safe_name,
@@ -971,6 +1042,7 @@ def save_ocr_excel(payload: SaveOcrExcelRequest) -> dict[str, Any]:
         row_count=int(df.shape[0]),
         col_count=int(df.shape[1]),
         summary_json=insights,
+        user_id=user_id,
     )
     file_id = str((upload_row or {}).get("id") or safe_name)
 
@@ -986,14 +1058,18 @@ def save_ocr_excel(payload: SaveOcrExcelRequest) -> dict[str, Any]:
 
 
 @app.post("/save-excel")
-def save_excel(payload: SaveExcelRequest) -> dict[str, Any]:
+def save_excel(
+    payload: SaveExcelRequest,
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
     """Save edited bill rows to an .xlsx file in uploads/ and cache it for Ask AI."""
     safe_name = sanitize_filename(payload.filename)
     if not safe_name.lower().endswith(".xlsx"):
         safe_name = f"{Path(safe_name).stem}.xlsx"
 
-    dest_path = (UPLOAD_DIR / safe_name).resolve()
-    if dest_path.parent != UPLOAD_DIR.resolve():
+    user_dir = get_user_upload_dir(user_id)
+    dest_path = (user_dir / safe_name).resolve()
+    if dest_path.parent != user_dir:
         raise HTTPException(status_code=400, detail="Invalid file path.")
 
     df = pd.DataFrame(payload.rows)
@@ -1002,16 +1078,19 @@ def save_excel(payload: SaveExcelRequest) -> dict[str, Any]:
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
 
     df.to_excel(dest_path, index=False, engine="openpyxl")
-    DATAFRAME_CACHE[safe_name] = df
-    SUMMARY_CACHE[safe_name] = compute_dataset_summary(df)
+    cache_key = f"{user_id}:{safe_name}"
+    DATAFRAME_CACHE[cache_key] = df
+    SUMMARY_CACHE[cache_key] = compute_dataset_summary(df)
     preview_rows = json.loads(df.head(5).to_json(orient="records", date_format="iso"))
     col_names = [str(col) for col in df.columns]
 
     insights = compute_ui_insights(df)
+    xlsx_bytes = dest_path.read_bytes()
     file_url = upload_file_to_storage(
         filename=safe_name,
-        contents=contents,
-        content_type=file.content_type or "application/octet-stream",
+        contents=xlsx_bytes,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        user_id=user_id,
     )
     upload_row = save_upload_metadata(
         filename=safe_name,
@@ -1020,6 +1099,7 @@ def save_excel(payload: SaveExcelRequest) -> dict[str, Any]:
         row_count=int(df.shape[0]),
         col_count=int(df.shape[1]),
         summary_json=insights,
+        user_id=user_id,
     )
     file_id = str((upload_row or {}).get("id") or safe_name)
 
