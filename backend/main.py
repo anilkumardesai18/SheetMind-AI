@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from pdf_report import generate_pdf_report
+from sheet_parser import parse_workbook_sheets, pick_default_sheet
 
 from supabase_client import (
     delete_file_record,
@@ -49,6 +50,7 @@ GEMINI_TIMEOUT_SECONDS = 30
 # In-memory cache of uploaded DataFrames and precomputed summaries keyed by filename
 DATAFRAME_CACHE: dict[str, pd.DataFrame] = {}
 SUMMARY_CACHE: dict[str, dict[str, Any]] = {}
+SHEETS_CACHE: dict[str, dict[str, pd.DataFrame]] = {}
 
 SAFE_BUILTINS = {
     "abs": abs,
@@ -191,6 +193,7 @@ class AskRequest(BaseModel):
     question: str = Field(..., min_length=1, description="Question in English or Kannada")
     filename: str = Field(..., min_length=1, description="Uploaded filename")
     language: str | None = Field(default=None, description="Optional UI language ('en' or 'kn')")
+    sheet_name: str | None = Field(default=None, description="Optional sheet/page name inside multi-sheet workbooks")
 
 
 def sanitize_filename(filename: str) -> str:
@@ -201,14 +204,32 @@ def sanitize_filename(filename: str) -> str:
     return clean_name
 
 
-def read_dataframe(file_path: Path) -> pd.DataFrame:
-    """Load CSV or Excel file into a Pandas DataFrame."""
+def read_dataframe(file_path: Path, sheet_name: str | None = None) -> pd.DataFrame:
+    """Load CSV or Excel file (smart multi-sheet & header-aware) into a Pandas DataFrame."""
     ext = file_path.suffix.lower()
-    if ext == ".csv":
-        return pd.read_csv(file_path)
-    if ext in {".xlsx", ".xls"}:
-        return pd.read_excel(file_path, engine="openpyxl")
-    raise HTTPException(status_code=400, detail="Unsupported file type. Upload .csv, .xlsx, or .xls.")
+    if ext not in {".csv", ".xlsx", ".xls"}:
+        raise HTTPException(status_code=400, detail="Unsupported file type. Upload .csv, .xlsx, or .xls.")
+    sheets_map = parse_workbook_sheets(file_path)
+    chosen = pick_default_sheet(sheets_map, requested=sheet_name)
+    return sheets_map[chosen]
+
+
+def get_cached_sheet_dataframe_and_summary(
+    cache_key: str,
+    file_path: Path,
+    requested_sheet: str | None = None,
+) -> tuple[pd.DataFrame, dict[str, Any], list[str], str]:
+    """Return DataFrame, summary, all sheet names, and active sheet name for a workbook."""
+    if cache_key not in SHEETS_CACHE:
+        SHEETS_CACHE[cache_key] = parse_workbook_sheets(file_path)
+    sheets_map = SHEETS_CACHE[cache_key]
+    sheet_names = list(sheets_map.keys())
+    active_sheet = pick_default_sheet(sheets_map, requested=requested_sheet)
+    df = sheets_map[active_sheet]
+    sheet_cache_key = f"{cache_key}::sheet::{active_sheet}"
+    if sheet_cache_key not in SUMMARY_CACHE:
+        SUMMARY_CACHE[sheet_cache_key] = compute_dataset_summary(df)
+    return df, SUMMARY_CACHE[sheet_cache_key], sheet_names, active_sheet
 
 
 def compute_dataset_summary(df: pd.DataFrame) -> dict[str, Any]:
@@ -601,20 +622,23 @@ async def upload_file(
 
     dest_path.write_bytes(contents)
 
+    cache_key = f"{user_id}:{safe_name}"
+    SHEETS_CACHE.pop(cache_key, None)
     try:
-        df = read_dataframe(dest_path)
+        df, summary, sheet_names, active_sheet = get_cached_sheet_dataframe_and_summary(cache_key, dest_path)
     except HTTPException:
         raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not read file: {exc}") from exc
 
-    cache_key = f"{user_id}:{safe_name}"
     DATAFRAME_CACHE[cache_key] = df
-    SUMMARY_CACHE[cache_key] = compute_dataset_summary(df)
+    SUMMARY_CACHE[cache_key] = summary
     preview_rows = json.loads(df.head(5).to_json(orient="records", date_format="iso"))
     col_names = [str(col) for col in df.columns]
 
     insights = compute_ui_insights(df)
+    insights["sheets"] = sheet_names
+    insights["active_sheet"] = active_sheet
     file_url = upload_file_to_storage(
         filename=safe_name,
         contents=contents,
@@ -674,7 +698,9 @@ def ask_question(
         else "Answer in clear, concise English."
     )
 
-    df, summary = get_cached_dataframe_and_summary(cache_key, file_path)
+    df, summary, _, _ = get_cached_sheet_dataframe_and_summary(
+        cache_key, file_path, requested_sheet=payload.sheet_name
+    )
     summary_text = format_cached_summary_for_prompt(summary)
     pandas_first = try_pandas_first(df, payload.question)
 
@@ -901,6 +927,7 @@ def get_file_details(
     file_id: str,
     metric: str | None = None,
     category: str | None = None,
+    sheet: str | None = None,
     user_id: str = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Return interactive analytics details: rows (up to 200), column stats, and top-10 item breakdowns."""
@@ -912,7 +939,9 @@ def get_file_details(
     safe_name = sanitize_filename(raw_filename)
     file_path, cache_key = resolve_user_file_path(safe_name, user_id)
 
-    df, _ = get_cached_dataframe_and_summary(cache_key, file_path)
+    df, _, sheet_names, active_sheet = get_cached_sheet_dataframe_and_summary(
+        cache_key, file_path, requested_sheet=sheet
+    )
     num_cols = [str(c) for c in df.select_dtypes(include="number").columns.tolist()]
     cat_cols = [str(c) for c in df.select_dtypes(include=["object", "category", "string"]).columns.tolist()]
 
@@ -987,6 +1016,8 @@ def get_file_details(
     return {
         "file_id": str(record.get("id") or safe_name),
         "filename": safe_name,
+        "sheets": sheet_names,
+        "active_sheet": active_sheet,
         "row_count": int(df.shape[0]),
         "col_count": int(df.shape[1]),
         "columns": columns_meta,
@@ -1005,19 +1036,22 @@ def get_file_details(
 def download_pdf_report(
     file_id: str,
     metric: str | None = None,
+    sheet: str | None = None,
     shop_name: str = "SheetMind-AI Shop",
     user_id: str = Depends(get_current_user),
 ) -> Response:
     """Generate and stream a real executive PDF report using ReportLab."""
-    details = get_file_details(file_id=file_id, metric=metric, user_id=user_id)
+    details = get_file_details(file_id=file_id, metric=metric, sheet=sheet, user_id=user_id)
     record = fetch_file_record(file_id, user_id=user_id)
     raw_filename = str((record or {}).get("filename") or details.get("filename") or file_id)
     safe_name = sanitize_filename(raw_filename)
     file_path, cache_key = resolve_user_file_path(safe_name, user_id)
-    df, _ = get_cached_dataframe_and_summary(cache_key, file_path)
+    df, _, _, active_sheet = get_cached_sheet_dataframe_and_summary(
+        cache_key, file_path, requested_sheet=sheet
+    )
 
     pdf_bytes = generate_pdf_report(
-        filename=safe_name,
+        filename=f"{safe_name} ({active_sheet})",
         shop_name=shop_name,
         df=df,
         active_metric=details.get("active_metric"),

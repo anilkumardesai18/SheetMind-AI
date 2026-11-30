@@ -12,6 +12,7 @@ export function AppProvider({ children }) {
   const [theme, setThemeState] = useState(() => localStorage.getItem("theme") || "light");
   const [shopName, setShopNameState] = useState(() => localStorage.getItem("shopName") || "Anil Kumar Kirana");
   const [activeFileId, setActiveFileIdState] = useState(() => localStorage.getItem("activeFileId") || "");
+  const [activeSheetName, setActiveSheetName] = useState("");
   const [files, setFiles] = useState([]);
   const [chats, setChats] = useState([]);
   const [dbConnected, setDbConnected] = useState(false);
@@ -150,7 +151,7 @@ export function AppProvider({ children }) {
   );
 
   const askAI = useCallback(
-    async (question, filename) => {
+    async (question, filename, sheetName = "") => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 30000);
       try {
@@ -158,7 +159,12 @@ export function AppProvider({ children }) {
           method: "POST",
           headers: authHeaders({ "Content-Type": "application/json" }),
           signal: controller.signal,
-          body: JSON.stringify({ question: question.trim(), filename, language: lang }),
+          body: JSON.stringify({
+            question: question.trim(),
+            filename,
+            language: lang,
+            ...(sheetName ? { sheet_name: sheetName } : {}),
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Failed to analyze question");
@@ -207,6 +213,8 @@ export function AppProvider({ children }) {
         setShopName,
         activeFileId,
         setActiveFileId,
+        activeSheetName,
+        setActiveSheetName,
         activeFile,
         files,
         chats,

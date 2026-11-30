@@ -12,7 +12,7 @@ const EXAMPLE_PILLS = [
 ];
 
 export default function FloatingAI() {
-  const { activeFile, chats, askAI, aiOpen, setAiOpen, aiPrefill, setAiPrefill, showToast, t } = useApp();
+  const { activeFile, activeSheetName, chats, askAI, aiOpen, setAiOpen, aiPrefill, setAiPrefill, showToast, t } = useApp();
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState([]);
   const [sending, setSending] = useState(false);
@@ -81,7 +81,7 @@ export default function FloatingAI() {
     setInput("");
     setSending(true);
     try {
-      const res = await askAI(text, activeFile.filename);
+      const res = await askAI(text, activeFile.filename, activeSheetName);
       const langTag = res.language === "kn" ? "Answered in Kannada" : "Answered in English";
       setMessages((prev) => [
         ...prev,
@@ -137,6 +137,7 @@ export default function FloatingAI() {
             <div className="bg-[#FFF8E7] px-4 py-1.5 border-b border-amber-200/80 flex items-center justify-between text-[11px] text-[#0B3D2E] shrink-0">
               <span className="truncate">
                 File: <strong>{activeFile?.filename || "None selected"}</strong>
+                {activeSheetName ? <span className="ml-1 text-[#0E5A3E] font-semibold">• {activeSheetName}</span> : null}
               </span>
               <Link to="/files" onClick={() => setAiOpen(false)} className="font-semibold text-[#0E5A3E] hover:underline shrink-0">
                 Change

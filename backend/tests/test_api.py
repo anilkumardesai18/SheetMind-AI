@@ -11,6 +11,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 import main  # noqa: E402
 from pdf_report import generate_pdf_report, is_currency_metric  # noqa: E402
+from sheet_parser import parse_workbook_sheets, pick_default_sheet  # noqa: E402
 
 
 class TestSheetMindAPI(unittest.TestCase):
@@ -88,6 +89,34 @@ class TestSheetMindAPI(unittest.TestCase):
             top_items=[{"name": "Rice", "full_name": "Rice", "value": 1000, "percent": 100.0, "count": 1}],
         )
         self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+
+    def test_multi_sheet_and_stacked_csv_parser(self) -> None:
+        import tempfile
+
+        csv_text = (
+            "Sharma General Store - Item Master,,,,,,\n"
+            "Sample shop (fictional),,,,,,\n"
+            ",,,,,,\n"
+            "Item,Category,Unit,Cost Price,Selling Price,GST,Opening Stock\n"
+            "Basmati Rice,Staples,kg,78,95,0,120\n"
+            "Sugar,Staples,kg,40,46,0.05,100\n"
+            "Sales Register - November 2026,,,,,,,,,\n"
+            "Date,Bill No,Item,Unit,Qty,Rate,Amount,GST,Line Total\n"
+            "2026-11-01,BILL-2001,Onion,kg,1,32,32,0,32\n"
+            "2026-11-01,BILL-2002,Tea Powder,pack,5,115,575,28.75,603.75\n"
+            "Total Sales,,,,,,607,28.75,635.75\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "sharma_multi.csv"
+            p.write_text(csv_text, encoding="utf-8")
+            sheets = parse_workbook_sheets(p)
+            self.assertEqual(len(sheets), 2)
+            default_sheet = pick_default_sheet(sheets)
+            self.assertIn("Sales Register", default_sheet)
+            sales_df = sheets[default_sheet]
+            # Summary row "Total Sales" must be excluded so total Line Total is 635.75, not 1271.5
+            self.assertEqual(len(sales_df), 2)
+            self.assertAlmostEqual(float(sales_df["Line Total"].sum()), 635.75, places=2)
 
 
 if __name__ == "__main__":

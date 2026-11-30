@@ -25,7 +25,7 @@ import { formatMetricValue, isCurrencyMetric } from "../utils/formatters";
 
 export default function Insights() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { activeFileId, setActiveFileId, showToast, t, shopName } = useApp();
+  const { activeFileId, setActiveFileId, setActiveSheetName, showToast, t, shopName } = useApp();
   const { accessToken } = useAuth();
   const { files, refetch, deleteFile } = useFiles();
 
@@ -34,6 +34,7 @@ export default function Insights() {
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [selectedMetric, setSelectedMetric] = useState("");
+  const [selectedSheet, setSelectedSheet] = useState("");
   const [selectedItem, setSelectedItem] = useState("");
   const [compareOpen, setCompareOpen] = useState(false);
 
@@ -58,36 +59,44 @@ export default function Insights() {
 
   useEffect(() => {
     setSelectedMetric("");
+    setSelectedSheet("");
+    setActiveSheetName("");
     setSelectedItem("");
-  }, [selectedId]);
+  }, [selectedId, setActiveSheetName]);
 
   const fetchDetails = useCallback(
-    async (fid, metricParam) => {
+    async (fid, metricParam, sheetParam) => {
       if (!fid || !accessToken) {
         setDetails(null);
         return;
       }
       setLoadingDetails(true);
       try {
-        const qs = metricParam ? `?metric=${encodeURIComponent(metricParam)}` : "";
+        const params = new URLSearchParams();
+        if (metricParam) params.set("metric", metricParam);
+        if (sheetParam) params.set("sheet", sheetParam);
+        const qs = params.toString() ? `?${params.toString()}` : "";
         const res = await fetch(`${API_URL}/files/${encodeURIComponent(fid)}/details${qs}`, {
           headers: { Authorization: `Bearer ${accessToken}` },
         });
         if (!res.ok) throw new Error("Failed to load file details");
         const data = await res.json();
         setDetails(data);
+        if (data?.active_sheet) {
+          setActiveSheetName(data.active_sheet);
+        }
       } catch {
         setDetails(null);
       } finally {
         setLoadingDetails(false);
       }
     },
-    [accessToken]
+    [accessToken, setActiveSheetName]
   );
 
   useEffect(() => {
-    fetchDetails(selectedId, selectedMetric);
-  }, [selectedId, selectedMetric, fetchDetails]);
+    fetchDetails(selectedId, selectedMetric, selectedSheet);
+  }, [selectedId, selectedMetric, selectedSheet, fetchDetails]);
 
   useEffect(() => {
     if (!focusSection) return;
@@ -169,6 +178,7 @@ export default function Insights() {
     try {
       const qs = new URLSearchParams({
         ...(activeMetric ? { metric: activeMetric } : {}),
+        ...(details?.active_sheet ? { sheet: details.active_sheet } : {}),
         ...(shopName ? { shop_name: shopName } : {}),
       }).toString();
       const res = await fetch(`${API_URL}/files/${encodeURIComponent(selectedId)}/report.pdf?${qs}`, {
@@ -222,6 +232,7 @@ export default function Insights() {
               setActiveFileId(nextId);
               setDetails(null);
               setSelectedMetric("");
+              setSelectedSheet("");
               setSelectedItem("");
               setSearchParams(nextId ? { file: nextId } : {}, { replace: true });
             }}
@@ -242,11 +253,30 @@ export default function Insights() {
             )}
           </select>
 
+          {details?.sheets?.length > 1 ? (
+            <select
+              value={details.active_sheet || selectedSheet}
+              onChange={(e) => {
+                setSelectedSheet(e.target.value);
+                setSelectedMetric("");
+                setSelectedItem("");
+              }}
+              aria-label="Select worksheet or section"
+              className="rounded-xl border border-emerald-300 bg-[#E9F4EA] px-3 py-2 text-xs sm:text-sm font-bold text-[#0B3D2E] focus:outline-none focus:ring-2 focus:ring-[#0E5A3E] max-w-xs"
+            >
+              {details.sheets.map((sname) => (
+                <option key={sname} value={sname}>
+                  Page: {sname}
+                </option>
+              ))}
+            </select>
+          ) : null}
+
           <button
             type="button"
             onClick={() => {
               refetch();
-              fetchDetails(selectedId, selectedMetric);
+              fetchDetails(selectedId, selectedMetric, selectedSheet);
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#FFF8E7] hover:bg-amber-100 text-[#0B3D2E] border border-amber-200 transition"
           >
