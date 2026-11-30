@@ -381,6 +381,9 @@ export default function Insights() {
 
           <Charts
             summary={mergedSummary}
+            rows={details?.rows || []}
+            rowsCount={rowsCount}
+            metricStats={metricStats}
             numericColumns={details?.numeric_columns || []}
             activeMetric={activeMetric}
             onMetricChange={(m) => setSelectedMetric(m)}
