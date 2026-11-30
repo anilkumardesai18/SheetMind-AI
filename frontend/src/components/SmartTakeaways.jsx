@@ -1,6 +1,7 @@
 import React from "react";
 import { Sparkles, TrendingUp, Award, Layers } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { formatMetricValue } from "../utils/formatters";
 
 export default function SmartTakeaways({
   filename,
@@ -23,8 +24,8 @@ export default function SmartTakeaways({
       icon: Award,
       text: top1
         ? lang === "kn"
-          ? `${top1.full_name || top1.name} ಅಗ್ರ ವಸ್ತುವಾಗಿದೆ (${top1.percent}% ಪಾಲು — ₹${Number(top1.value).toLocaleString("en-IN")}).`
-          : `${top1.full_name || top1.name} is your #1 driver (${top1.percent}% share — ₹${Number(top1.value).toLocaleString("en-IN")}).`
+          ? `${top1.full_name || top1.name} ಅಗ್ರ ವಸ್ತುವಾಗಿದೆ (${top1.percent}% ಪಾಲು — ${formatMetricValue(top1.value, activeMetric, 0)}).`
+          : `${top1.full_name || top1.name} is your #1 driver (${top1.percent}% share — ${formatMetricValue(top1.value, activeMetric, 0)}).`
         : lang === "kn"
           ? "ಹೆಚ್ಚು ಮಾರಾಟವಾಗುವ ವಸ್ತುಗಳ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ."
           : "Upload a sheet with item names to see top performers.",
@@ -44,8 +45,8 @@ export default function SmartTakeaways({
       icon: TrendingUp,
       text:
         lang === "kn"
-          ? `ಪ್ರತಿ ದಾಖಲೆಯ ಸರಾಸರಿ ಮೌಲ್ಯ ₹${avgPerRow.toLocaleString("en-IN", { maximumFractionDigits: 0 })}.`
-          : `Average ${activeMetric} per record is ₹${avgPerRow.toLocaleString("en-IN", { maximumFractionDigits: 0 })}.`,
+          ? `ಪ್ರತಿ ದಾಖಲೆಯ ಸರಾಸರಿ ${activeMetric}: ${formatMetricValue(avgPerRow, activeMetric, 0)}.`
+          : `Average ${activeMetric} per record is ${formatMetricValue(avgPerRow, activeMetric, 0)}.`,
     },
   ];
 

@@ -10,6 +10,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 import main  # noqa: E402
+from pdf_report import generate_pdf_report, is_currency_metric  # noqa: E402
 
 
 class TestSheetMindAPI(unittest.TestCase):
@@ -29,6 +30,7 @@ class TestSheetMindAPI(unittest.TestCase):
     def test_protected_endpoints_require_auth(self) -> None:
         self.assertEqual(self.client.get("/history").status_code, 401)
         self.assertEqual(self.client.get("/files/sample-id/details").status_code, 401)
+        self.assertEqual(self.client.get("/files/sample-id/report.pdf").status_code, 401)
         self.assertEqual(self.client.post("/sample-sheet").status_code, 401)
         self.assertEqual(
             self.client.post("/ask", json={"question": "Total sales?", "filename": "x.xlsx"}).status_code,
@@ -70,6 +72,24 @@ class TestSheetMindAPI(unittest.TestCase):
         self.assertEqual(len(res["chart_data"]["x"]), 2)
         self.assertEqual(res["chart_data"]["x"][0], "Coffee")
 
+    def test_pdf_report_generation_and_currency_detection(self) -> None:
+        self.assertTrue(is_currency_metric("Total"))
+        self.assertTrue(is_currency_metric("Price"))
+        self.assertFalse(is_currency_metric("Qty"))
+        self.assertFalse(is_currency_metric("Quantity"))
+
+        df = pd.DataFrame([{"Item Name": "Rice", "Qty": 2, "Total": 1000}])
+        pdf_bytes = generate_pdf_report(
+            filename="test.xlsx",
+            shop_name="Anil Kirana",
+            df=df,
+            active_metric="Total",
+            numeric_totals={"Total": {"sum": 1000, "avg": 1000, "min": 1000, "max": 1000}},
+            top_items=[{"name": "Rice", "full_name": "Rice", "value": 1000, "percent": 100.0, "count": 1}],
+        )
+        self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+
 
 if __name__ == "__main__":
     unittest.main()
+

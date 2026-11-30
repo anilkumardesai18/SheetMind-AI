@@ -92,6 +92,13 @@ export const I18N = {
     revenue_change: "Revenue / Metric Change",
     side_by_side: "Side-by-Side Item Comparison",
     top_changes: "Top Item Changes",
+    download_pdf: "Download PDF",
+    generating_pdf: "Building PDF...",
+    explain_voice: "Explain",
+    stop_voice: "Stop",
+    records_diff: "records difference",
+    help_title: "Help & Support",
+    help_sub: "Step-by-step guide to get the most out of SheetMind-AI",
   },
   kn: {
     brand_subtitle: "ನಿಮ್ಮ ವ್ಯಾಪಾರ ಡೇಟಾ ವಿಶ್ಲೇಷಕ",
@@ -186,6 +193,13 @@ export const I18N = {
     revenue_change: "ಮಾರಾಟ ಬದಲಾವಣೆ",
     side_by_side: "ವಸ್ತುಗಳ ಹೋಲಿಕೆ ಚಾರ್ಟ್",
     top_changes: "ಪ್ರಮುಖ ಬದಲಾವಣೆಗಳು",
+    download_pdf: "PDF ಡೌನ್‌ಲೋಡ್",
+    generating_pdf: "PDF ತಯಾರಾಗುತ್ತಿದೆ...",
+    explain_voice: "ಕೇಳಿ",
+    stop_voice: "ನಿಲ್ಲಿಸಿ",
+    records_diff: "ದಾಖಲೆಗಳ ವ್ಯತ್ಯಾಸ",
+    help_title: "ಸಹಾಯ ಮತ್ತು ಬೆಂಬಲ",
+    help_sub: "SheetMind-AI ಬಳಸಲು ಹಂತ-ಹಂತದ ಮಾರ್ಗದರ್ಶಿ",
   },
 };
 

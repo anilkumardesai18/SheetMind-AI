@@ -17,6 +17,7 @@ import { useApp } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import LanguageToggle from "./LanguageToggle";
 import FloatingAI from "./FloatingAI";
+import WelcomeAssistantModal from "./WelcomeAssistantModal";
 
 let hasPlayedShellIntro = false;
 
@@ -132,17 +133,16 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
               </span>
             </Link>
 
-            <button
-              type="button"
-              onClick={() => showToast("Help & Support: Coming in Phase 3")}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-white/85 hover:bg-white/10 hover:text-white text-sm transition ${
-                animateShell ? "sm-nav-in" : ""
-              }`}
+            <Link
+              to="/help"
+              className={`${navCls("/help")} ${animateShell ? "sm-nav-in" : ""}`}
               style={animateShell ? { animationDelay: "260ms" } : undefined}
             >
-              <HelpCircle size={22} />
-              <span>{t("nav_help")}</span>
-            </button>
+              <span className="flex items-center gap-3">
+                <HelpCircle size={22} />
+                <span>{t("nav_help")}</span>
+              </span>
+            </Link>
           </nav>
         </div>
 
@@ -259,6 +259,9 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
 
       {/* Floating AI Chat Popup */}
       <FloatingAI />
+
+      {/* Post-login AI Assistant Welcome Popup */}
+      <WelcomeAssistantModal />
 
       {/* Toast Container */}
       <div className="fixed bottom-28 md:bottom-6 right-5 z-[1050] space-y-2 pointer-events-none">

@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   Award,
+  FileDown,
   GitCompare,
+  Hash,
   IndianRupee,
-  Printer,
   RefreshCw,
   Share2,
   ShoppingBag,
@@ -20,6 +21,7 @@ import ComparePanel from "../components/ComparePanel";
 import { API_URL, useApp } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import { useFiles } from "../hooks/useFiles";
+import { formatMetricValue, isCurrencyMetric } from "../utils/formatters";
 
 export default function Insights() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -30,11 +32,14 @@ export default function Insights() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [details, setDetails] = useState(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [selectedMetric, setSelectedMetric] = useState("");
   const [selectedItem, setSelectedItem] = useState("");
   const [compareOpen, setCompareOpen] = useState(false);
 
   const urlFile = searchParams.get("file");
+  const focusSection = searchParams.get("focus") || "";
+
   const selectedFile =
     files.find((f) => String(f.file_id || f.id) === urlFile || f.filename === urlFile) ||
     files.find((f) => String(f.file_id || f.id) === activeFileId) ||
@@ -85,6 +90,24 @@ export default function Insights() {
   }, [selectedId, selectedMetric, fetchDetails]);
 
   useEffect(() => {
+    if (!focusSection) return;
+    const targetId =
+      focusSection === "sales"
+        ? "chart-sales"
+        : focusSection === "top_items"
+          ? "chart-top-items"
+          : focusSection === "breakdown"
+            ? "chart-breakdown"
+            : "";
+    if (!targetId) return;
+    const timer = setTimeout(() => {
+      const el = document.getElementById(targetId);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [focusSection, details]);
+
+  useEffect(() => {
     const onFocus = () => refetch();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
@@ -92,6 +115,7 @@ export default function Insights() {
 
   const fallbackSummary = selectedFile?.summary_json || null;
   const activeMetric = details?.active_metric || fallbackSummary?.metric_name || "Sales";
+  const isCurr = isCurrencyMetric(activeMetric);
   const rowsCount = Number(details?.row_count ?? selectedFile?.rows_count ?? selectedFile?.rows ?? 0);
 
   const metricStats =
@@ -125,15 +149,48 @@ export default function Insights() {
     if (!selectedFile) return;
     const topText = (mergedSummary?.top_items || [])
       .slice(0, 3)
-      .map((it, i) => `${i + 1}. ${it.full_name || it.name}: ₹${Number(it.value).toLocaleString("en-IN")} (${it.percent}%)`)
+      .map(
+        (it, i) =>
+          `${i + 1}. ${it.full_name || it.name}: ${formatMetricValue(it.value, activeMetric, 2)} (${it.percent}%)`
+      )
       .join("\n");
     const msg =
       `*${shopName || "SheetMind-AI"} — Business Summary*\n` +
       `File: ${selectedFile.filename}\n` +
-      `Total ${activeMetric}: ₹${totalSales.toLocaleString("en-IN", { maximumFractionDigits: 2 })}\n` +
+      `Total ${activeMetric}: ${formatMetricValue(totalSales, activeMetric, 2)}\n` +
       `Records: ${rowsCount}\n` +
       (topText ? `\n*Top Items:*\n${topText}` : "");
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!selectedId || !accessToken) return;
+    setDownloadingPdf(true);
+    try {
+      const qs = new URLSearchParams({
+        ...(activeMetric ? { metric: activeMetric } : {}),
+        ...(shopName ? { shop_name: shopName } : {}),
+      }).toString();
+      const res = await fetch(`${API_URL}/files/${encodeURIComponent(selectedId)}/report.pdf?${qs}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Failed to generate PDF report");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(selectedFile?.filename || "report").replace(/\.[^.]+$/, "")}_report.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("PDF report downloaded!");
+    } catch (err) {
+      showToast(err.message || "PDF export failed", true);
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   const handleDelete = async () => {
@@ -223,11 +280,12 @@ export default function Insights() {
               </button>
               <button
                 type="button"
-                onClick={() => window.print()}
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 text-[#0B3D2E] border border-amber-200 transition"
+                disabled={downloadingPdf}
+                onClick={handleDownloadPdf}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 text-[#0B3D2E] border border-amber-200 transition"
               >
-                <Printer size={14} />
-                <span>{t("print_summary")}</span>
+                <FileDown size={14} />
+                <span>{downloadingPdf ? t("generating_pdf") : t("download_pdf")}</span>
               </button>
             </>
           ) : null}
@@ -248,19 +306,19 @@ export default function Insights() {
       {/* 4-Card Interactive KPI Grid */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KPICard
-          label={t("total_sales")}
+          label={isCurr ? t("total_sales") : `Total ${activeMetric}`}
           numericValue={mergedSummary ? totalSales : 0}
-          prefix="₹"
-          decimals={2}
+          prefix={isCurr ? "₹" : ""}
+          decimals={isCurr ? 2 : 0}
           subtext={activeMetric}
-          icon={IndianRupee}
+          icon={isCurr ? IndianRupee : Hash}
         />
         <KPICard
           label={t("est_avg")}
           numericValue={avgVal}
-          prefix="₹"
-          decimals={0}
-          subtext="Average per record"
+          prefix={isCurr ? "₹" : ""}
+          decimals={isCurr ? 0 : 1}
+          subtext={`Average ${activeMetric} per record`}
           icon={TrendingUp}
         />
         <KPICard
@@ -274,7 +332,7 @@ export default function Insights() {
           label={t("top_performer")}
           value={top1 ? top1.full_name || top1.name : "—"}
           badge={top1 ? `${top1.percent}%` : undefined}
-          subtext={top1 ? `₹${Number(top1.value).toLocaleString("en-IN")}` : "Click to filter"}
+          subtext={top1 ? formatMetricValue(top1.value, activeMetric, 0) : "Click to filter"}
           icon={Award}
           onClick={
             top1
@@ -306,6 +364,8 @@ export default function Insights() {
               primaryRowsCount={rowsCount}
               primaryItems={mergedSummary.top_items}
               primaryMetric={activeMetric}
+              numericColumns={details?.numeric_columns || []}
+              onMetricChange={(m) => setSelectedMetric(m)}
               files={files}
               onClose={() => setCompareOpen(false)}
             />
@@ -326,6 +386,7 @@ export default function Insights() {
             onMetricChange={(m) => setSelectedMetric(m)}
             selectedItem={selectedItem}
             onSelectItem={setSelectedItem}
+            focusSection={focusSection}
           />
 
           {loadingDetails && !details ? (

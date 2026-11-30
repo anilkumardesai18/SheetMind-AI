@@ -98,10 +98,11 @@ export default function Home() {
     }
   };
 
-  const goToInsights = () => {
+  const goToInsights = (focus = "") => {
     if (activeFile) {
       const fid = activeFile.file_id || activeFile.id || activeFile.filename;
-      navigate(`/insights?file=${encodeURIComponent(fid)}`);
+      const focusQs = focus ? `&focus=${encodeURIComponent(focus)}` : "";
+      navigate(`/insights?file=${encodeURIComponent(fid)}${focusQs}`);
     } else {
       navigate("/files?upload=true");
     }
@@ -363,7 +364,7 @@ export default function Home() {
       ) : (
         <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div
-            onClick={goToInsights}
+            onClick={() => goToInsights("sales")}
             role="button"
             tabIndex={0}
             className="sm-card-reveal sm-hover-lift cursor-pointer bg-white card-20 border border-amber-200/80 hover:border-[#0E5A3E] shadow-sm p-5 flex flex-col justify-between transition"
@@ -402,7 +403,7 @@ export default function Home() {
           </div>
 
           <div
-            onClick={goToInsights}
+            onClick={() => goToInsights("top_items")}
             role="button"
             tabIndex={0}
             className="sm-card-reveal sm-hover-lift cursor-pointer bg-white card-20 border border-amber-200/80 hover:border-[#0E5A3E] shadow-sm p-5 flex flex-col justify-between transition"

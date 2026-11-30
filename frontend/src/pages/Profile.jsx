@@ -291,6 +291,20 @@ export default function Profile() {
             {dbConnected ? "DB Connected" : "DB Offline"}
           </span>
         </div>
+
+        <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-[#0B3D2E]">{t("help_label")}</p>
+            <p className="text-xs text-slate-500">{t("help_sub")}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate("/help")}
+            className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#0E5A3E] hover:bg-[#0B3D2E] text-white transition"
+          >
+            {lang === "kn" ? "ಮಾರ್ಗದರ್ಶಿ ತೆರೆಯಿರಿ" : "Open Guide"}
+          </button>
+        </div>
       </section>
     </Layout>
   );

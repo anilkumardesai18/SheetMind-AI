@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, GitCompare, X } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, GitCompare, Square, Volume2, X } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import { API_URL, useApp } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
+import { formatMetricValue, speakText, stopSpeaking } from "../utils/formatters";
 
 export default function ComparePanel({
   primaryFile,
@@ -19,10 +20,12 @@ export default function ComparePanel({
   primaryRowsCount,
   primaryItems = [],
   primaryMetric = "Sales",
+  numericColumns = [],
+  onMetricChange,
   files = [],
   onClose,
 }) {
-  const { t } = useApp();
+  const { lang, showToast, t } = useApp();
   const { accessToken } = useAuth();
 
   const otherFiles = useMemo(() => {
@@ -35,6 +38,9 @@ export default function ComparePanel({
   );
   const [compareDetails, setCompareDetails] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+
+  useEffect(() => () => stopSpeaking(), []);
 
   useEffect(() => {
     if (!compareId && otherFiles[0]) {
@@ -89,6 +95,9 @@ export default function ComparePanel({
   const deltaPct = compareTotal > 0 ? ((delta / compareTotal) * 100).toFixed(1) : null;
   const isUp = delta >= 0;
 
+  const labelA = primaryFile?.filename || "File A";
+  const labelB = compareFile?.filename || "File B";
+
   const sideBySideData = useMemo(() => {
     const secondaryItems = compareDetails?.top_items || compareFile?.summary_json?.top_items || [];
     const map = new Map();
@@ -98,8 +107,8 @@ export default function ComparePanel({
       map.set(key, {
         name: it.name,
         fullName: key,
-        [primaryFile?.filename || "File A"]: Number(it.value) || 0,
-        [compareFile?.filename || "File B"]: 0,
+        [labelA]: Number(it.value) || 0,
+        [labelB]: 0,
       });
     }
     for (const it of secondaryItems.slice(0, 6)) {
@@ -107,18 +116,82 @@ export default function ComparePanel({
       const existing = map.get(key) || {
         name: it.name,
         fullName: key,
-        [primaryFile?.filename || "File A"]: 0,
-        [compareFile?.filename || "File B"]: 0,
+        [labelA]: 0,
+        [labelB]: 0,
       };
-      existing[compareFile?.filename || "File B"] = Number(it.value) || 0;
+      existing[labelB] = Number(it.value) || 0;
       map.set(key, existing);
     }
 
     return Array.from(map.values()).slice(0, 7);
-  }, [primaryItems, compareDetails, compareFile, primaryFile]);
+  }, [primaryItems, compareDetails, compareFile, labelA, labelB]);
 
-  const labelA = primaryFile?.filename || "Current File";
-  const labelB = compareFile?.filename || "Previous File";
+  const summaryParagraph = useMemo(() => {
+    const valAStr = formatMetricValue(primaryTotal, primaryMetric, 2);
+    const valBStr = formatMetricValue(compareTotal, primaryMetric, 2);
+    const diffStr = formatMetricValue(Math.abs(delta), primaryMetric, 2);
+    const topA = primaryItems[0]?.full_name || primaryItems[0]?.name || "-";
+    const topB =
+      (compareDetails?.top_items || compareFile?.summary_json?.top_items || [])[0]?.full_name ||
+      (compareDetails?.top_items || compareFile?.summary_json?.top_items || [])[0]?.name ||
+      "-";
+    const rowDiff = primaryRowsCount - compareRowsCount;
+
+    if (lang === "kn") {
+      const dirWord = isUp ? "ಹೆಚ್ಚಾಗಿದೆ" : "ಕಡಿಮೆಯಾಗಿದೆ";
+      const pctText = deltaPct !== null ? ` (${Math.abs(Number(deltaPct))}%)` : "";
+      return (
+        `${labelA} ಮತ್ತು ${labelB} ಫೈಲ್‌ಗಳ ${primaryMetric} ಹೋಲಿಕೆ: ` +
+        `${labelA} ಒಟ್ಟು ${valAStr} (${primaryRowsCount} ದಾಖಲೆಗಳು) ಇದ್ದರೆ, ` +
+        `${labelB} ಒಟ್ಟು ${valBStr} (${compareRowsCount} ದಾಖಲೆಗಳು) ಇದೆ. ` +
+        `ಒಟ್ಟಾರೆ ${diffStr}${pctText} ರಷ್ಟು ${dirWord}. ` +
+        `ದಾಖಲೆಗಳ ಸಂಖ್ಯೆಯಲ್ಲಿ ${rowDiff >= 0 ? `+${rowDiff}` : rowDiff} ವ್ಯತ್ಯಾಸವಿದೆ. ` +
+        `${labelA} ನಲ್ಲಿ ಅಗ್ರ ವಸ್ತು "${topA}" ಮತ್ತು ${labelB} ನಲ್ಲಿ ಅಗ್ರ ವಸ್ತು "${topB}" ಆಗಿದೆ.`
+      );
+    }
+
+    const dirWord = isUp ? "higher" : "lower";
+    const pctText = deltaPct !== null ? ` (${Math.abs(Number(deltaPct))}%)` : "";
+    return (
+      `Comparing ${primaryMetric} between ${labelA} and ${labelB}: ` +
+      `${labelA} recorded ${valAStr} across ${primaryRowsCount} records, while ${labelB} recorded ${valBStr} across ${compareRowsCount} records — ` +
+      `a difference of ${diffStr}${pctText} (${dirWord}). ` +
+      `Record volume changed by ${rowDiff >= 0 ? `+${rowDiff}` : rowDiff} rows. ` +
+      `Top performer in ${labelA} is "${topA}", compared to "${topB}" in ${labelB}.`
+    );
+  }, [
+    lang,
+    labelA,
+    labelB,
+    primaryMetric,
+    primaryTotal,
+    compareTotal,
+    delta,
+    deltaPct,
+    isUp,
+    primaryRowsCount,
+    compareRowsCount,
+    primaryItems,
+    compareDetails,
+    compareFile,
+  ]);
+
+  const toggleSpeakSummary = () => {
+    if (speaking) {
+      stopSpeaking();
+      setSpeaking(false);
+      return;
+    }
+    setSpeaking(true);
+    speakText(summaryParagraph, {
+      langHint: lang === "kn" ? "kn-IN" : "en-IN",
+      onEnd: () => setSpeaking(false),
+      onError: (msg) => {
+        setSpeaking(false);
+        showToast(msg, true);
+      },
+    });
+  };
 
   if (!otherFiles.length) return null;
 
@@ -138,6 +211,23 @@ export default function ComparePanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {numericColumns.length > 1 && onMetricChange ? (
+            <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B3D2E]">
+              <span>{t("metric_label")}:</span>
+              <select
+                value={primaryMetric}
+                onChange={(e) => onMetricChange(e.target.value)}
+                className="rounded-xl border border-amber-200 bg-[#FFFDF7] px-2.5 py-1.5 text-xs font-bold text-[#0B3D2E] focus:outline-none focus:ring-2 focus:ring-[#0E5A3E]"
+              >
+                {numericColumns.map((col) => (
+                  <option key={col} value={col}>
+                    {col}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+
           <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#0B3D2E]">
             <span>{t("compare_with")}:</span>
             <select
@@ -157,7 +247,10 @@ export default function ComparePanel({
           </label>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              stopSpeaking();
+              onClose();
+            }}
             className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 transition"
             aria-label={t("close_compare")}
           >
@@ -173,13 +266,16 @@ export default function ComparePanel({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="rounded-xl bg-[#FFFDF7] border border-amber-200 p-4 flex items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold text-slate-500">{t("revenue_change")}</p>
+                <p className="text-xs font-semibold text-slate-500">
+                  {t("revenue_change")} ({primaryMetric})
+                </p>
                 <p className="text-xl font-extrabold text-[#0B3D2E] mt-1">
-                  {isUp ? "+" : "-"}₹{Math.abs(delta).toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                  {isUp ? "+" : "-"}
+                  {formatMetricValue(Math.abs(delta), primaryMetric, 2)}
                 </p>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  ₹{primaryTotal.toLocaleString("en-IN", { maximumFractionDigits: 0 })} vs ₹
-                  {compareTotal.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+                  {formatMetricValue(primaryTotal, primaryMetric, 0)} vs{" "}
+                  {formatMetricValue(compareTotal, primaryMetric, 0)}
                 </p>
               </div>
               {deltaPct !== null ? (
@@ -207,7 +303,7 @@ export default function ComparePanel({
                 </p>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   {primaryRowsCount - compareRowsCount >= 0 ? "+" : ""}
-                  {primaryRowsCount - compareRowsCount} records difference
+                  {primaryRowsCount - compareRowsCount} {t("records_diff")}
                 </p>
               </div>
             </div>
@@ -231,9 +327,26 @@ export default function ComparePanel({
               </div>
             </div>
           ) : null}
+
+          {/* Bilingual Comparison Summary Paragraph + Voice Playback */}
+          <div className="rounded-xl bg-[#FFF8E7] border border-amber-200 p-4 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h5 className="text-xs font-bold text-[#0B3D2E]">
+                {lang === "kn" ? "ಹೋಲಿಕೆ ಸಾರಾಂಶ (ಕನ್ನಡ / English)" : "Comparison Summary"}
+              </h5>
+              <button
+                type="button"
+                onClick={toggleSpeakSummary}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-white hover:bg-[#E9F4EA] text-[#0E5A3E] border border-emerald-200 transition"
+              >
+                {speaking ? <Square size={11} /> : <Volume2 size={13} />}
+                <span>{speaking ? t("stop_voice") : t("explain_voice")}</span>
+              </button>
+            </div>
+            <p className="text-xs text-[#152920] leading-relaxed">{summaryParagraph}</p>
+          </div>
         </>
       )}
     </section>
   );
 }
-

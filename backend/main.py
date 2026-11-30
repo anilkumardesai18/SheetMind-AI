@@ -12,8 +12,10 @@ import plotly.graph_objects as go
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
+
+from pdf_report import generate_pdf_report
 
 from supabase_client import (
     delete_file_record,
@@ -997,6 +999,37 @@ def get_file_details(
         "trend": trend,
         "rows": preview_rows,
     }
+
+
+@app.get("/files/{file_id}/report.pdf")
+def download_pdf_report(
+    file_id: str,
+    metric: str | None = None,
+    shop_name: str = "SheetMind-AI Shop",
+    user_id: str = Depends(get_current_user),
+) -> Response:
+    """Generate and stream a real executive PDF report using ReportLab."""
+    details = get_file_details(file_id=file_id, metric=metric, user_id=user_id)
+    record = fetch_file_record(file_id, user_id=user_id)
+    raw_filename = str((record or {}).get("filename") or details.get("filename") or file_id)
+    safe_name = sanitize_filename(raw_filename)
+    file_path, cache_key = resolve_user_file_path(safe_name, user_id)
+    df, _ = get_cached_dataframe_and_summary(cache_key, file_path)
+
+    pdf_bytes = generate_pdf_report(
+        filename=safe_name,
+        shop_name=shop_name,
+        df=df,
+        active_metric=details.get("active_metric"),
+        numeric_totals=details.get("numeric_totals") or {},
+        top_items=details.get("top_items") or [],
+    )
+    pdf_name = f"{Path(safe_name).stem}_report.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{pdf_name}"'},
+    )
 
 
 class SaveExcelRequest(BaseModel):
