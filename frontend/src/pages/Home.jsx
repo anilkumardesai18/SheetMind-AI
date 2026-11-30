@@ -52,8 +52,22 @@ const PILLS = [
 export default function Home() {
   const navigate = useNavigate();
   const fileRef = useRef(null);
-  const { lang, activeFile, activeFileId, setActiveFileId, uploadFile, showToast, openAiChat, t } = useApp();
+  const { lang, activeFile, activeFileId, setActiveFileId, uploadFile, loadSampleSheet, showToast, openAiChat, t } = useApp();
   const { files, refetch } = useFiles();
+  const [loadingSample, setLoadingSample] = useState(false);
+
+  const handleLoadSample = async () => {
+    setLoadingSample(true);
+    try {
+      const data = await loadSampleSheet();
+      showToast("Sample Kirana sheet loaded!");
+      navigate(`/insights?file=${encodeURIComponent(data.file_id || data.filename)}`);
+    } catch (err) {
+      showToast(err.message || "Failed to load sample", true);
+    } finally {
+      setLoadingSample(false);
+    }
+  };
 
   useEffect(() => {
     if (files.length > 0) {
@@ -321,7 +335,7 @@ export default function Home() {
                 : "Upload an Excel or CSV file, or snap a bill to view automated analytics."}
             </p>
           </div>
-          <div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <Link
               to="/files?upload=true"
               className="inline-flex items-center gap-2 bg-[#0E5A3E] hover:bg-[#0B3D2E] text-white text-xs font-semibold px-5 py-2.5 rounded-xl shadow-sm transition"
@@ -329,6 +343,21 @@ export default function Home() {
               <UploadCloud size={16} />
               <span>{t("tab_upload")}</span>
             </Link>
+            <button
+              type="button"
+              disabled={loadingSample}
+              onClick={handleLoadSample}
+              className="inline-flex items-center gap-2 bg-[#FFF8E7] hover:bg-amber-100 text-[#0B3D2E] border border-amber-300 text-xs font-semibold px-5 py-2.5 rounded-xl transition"
+            >
+              <Sparkles size={15} />
+              <span>
+                {loadingSample
+                  ? "Loading..."
+                  : lang === "kn"
+                    ? "ಮಾದರಿ ಕಿರಾಣಿ ಶೀಟ್ ಲೋಡ್ ಮಾಡಿ"
+                    : "Try Sample Kirana Sheet"}
+              </span>
+            </button>
           </div>
         </section>
       ) : (

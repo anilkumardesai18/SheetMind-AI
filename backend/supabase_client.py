@@ -99,6 +99,23 @@ def upload_file_to_storage(
             file=contents,
             file_options={"content-type": content_type, "upsert": "true"},
         )
+        try:
+            signed = client.storage.from_(SUPABASE_BUCKET).create_signed_url(
+                storage_path, 60 * 60 * 24 * 7
+            )
+            signed_url = (
+                signed.get("signedURL")
+                or signed.get("signedUrl")
+                or signed.get("signed_url")
+                if isinstance(signed, dict)
+                else None
+            )
+            if signed_url:
+                print(f"Uploaded to Supabase Storage (signed URL): {storage_path}")
+                return signed_url
+        except Exception as sign_exc:
+            print(f"[Supabase Signed URL Fallback] {sign_exc}")
+
         public_url = client.storage.from_(SUPABASE_BUCKET).get_public_url(storage_path)
         print(f"Uploaded to Supabase Storage: {public_url}")
         return public_url
@@ -185,6 +202,48 @@ def save_upload_metadata(
     if user_id:
         record["user_id"] = str(user_id)
     return _insert_adaptive(client, "uploads", record)
+
+
+def update_upload_metadata(
+    file_id: str,
+    file_url: str | None,
+    columns: list[str],
+    row_count: int,
+    col_count: int,
+    summary_json: dict[str, Any] | None = None,
+    user_id: str | None = None,
+) -> dict[str, Any]:
+    """Update an existing upload row after appending rows to its sheet."""
+    client = get_supabase_client()
+    if client is None:
+        raise HTTPException(
+            status_code=500,
+            detail="DB Update Failed: Supabase client is not configured.",
+        )
+
+    merged_summary = dict(summary_json or {})
+    merged_summary["columns"] = [str(c) for c in columns]
+    safe_summary = _sanitize_json_value(merged_summary)
+
+    payload: dict[str, Any] = {
+        "file_url": file_url,
+        "rows_count": int(row_count),
+        "cols_count": int(col_count),
+        "summary_json": safe_summary,
+    }
+    try:
+        q = client.table("uploads").update(payload).eq("id", file_id)
+        if user_id:
+            q = q.eq("user_id", str(user_id))
+        res = q.execute()
+        row = res.data[0] if (res.data and len(res.data) > 0) else {"id": file_id, **payload}
+        print(f"Updated Supabase upload ({file_id}): rows={row_count}")
+        return row
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"DB Update Failed (uploads): {exc}",
+        ) from exc
 
 
 def save_chat_history(

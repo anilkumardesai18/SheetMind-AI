@@ -1,0 +1,75 @@
+import sys
+import unittest
+from pathlib import Path
+
+import pandas as pd
+from fastapi.testclient import TestClient
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+import main  # noqa: E402
+
+
+class TestSheetMindAPI(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.client = TestClient(main.app)
+
+    def test_health_endpoints(self) -> None:
+        r1 = self.client.get("/health")
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.json(), {"status": "ok"})
+
+        r2 = self.client.get("/")
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.json()["status"], "ok")
+
+    def test_protected_endpoints_require_auth(self) -> None:
+        self.assertEqual(self.client.get("/history").status_code, 401)
+        self.assertEqual(self.client.get("/files/sample-id/details").status_code, 401)
+        self.assertEqual(self.client.post("/sample-sheet").status_code, 401)
+        self.assertEqual(
+            self.client.post("/ask", json={"question": "Total sales?", "filename": "x.xlsx"}).status_code,
+            401,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/save-ocr-excel",
+                json={"filename": "bill.xlsx", "items": [{"item_name": "Rice", "qty": 1, "price": 50}]},
+            ).status_code,
+            401,
+        )
+
+    def test_compute_ui_insights(self) -> None:
+        df = pd.DataFrame(
+            [
+                {"Item Name": "Rice", "Qty": 2, "Total": 1000},
+                {"Item Name": "Oil", "Qty": 3, "Total": 450},
+                {"Item Name": "Dal", "Qty": 1, "Total": 150},
+            ]
+        )
+        insights = main.compute_ui_insights(df)
+        self.assertEqual(insights["total_sales"], 1600.0)
+        self.assertEqual(insights["metric_name"], "Total")
+        self.assertEqual(insights["top_items"][0]["full_name"], "Rice")
+        self.assertGreater(len(insights["trend"]), 0)
+
+    def test_try_pandas_first_top_items(self) -> None:
+        df = pd.DataFrame(
+            [
+                {"Item Name": "Coffee", "Total": 500},
+                {"Item Name": "Tea", "Total": 300},
+                {"Item Name": "Sugar", "Total": 200},
+            ]
+        )
+        res = main.try_pandas_first(df, "Top 2 selling items?")
+        self.assertIsNotNone(res)
+        self.assertEqual(res["chart_type"], "bar")
+        self.assertEqual(len(res["chart_data"]["x"]), 2)
+        self.assertEqual(res["chart_data"]["x"][0], "Coffee")
+
+
+if __name__ == "__main__":
+    unittest.main()

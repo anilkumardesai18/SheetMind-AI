@@ -23,6 +23,7 @@ from supabase_client import (
     get_supabase_client,
     save_chat_history,
     save_upload_metadata,
+    update_upload_metadata,
     upload_file_to_storage,
 )
 
@@ -1124,6 +1125,7 @@ class OcrItem(BaseModel):
 class SaveOcrExcelRequest(BaseModel):
     filename: str = Field(default="handwritten_bill.xlsx", min_length=1)
     items: list[OcrItem] = Field(..., min_length=1)
+    append_to_file_id: str | None = Field(default=None, description="Optional existing file_id to append rows into")
 
 
 @app.post("/save-ocr-excel")
@@ -1131,16 +1133,7 @@ def save_ocr_excel(
     payload: SaveOcrExcelRequest,
     user_id: str = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Create .xlsx from edited OCR items, upload to Supabase Storage, and save in uploads table."""
-    safe_name = sanitize_filename(payload.filename)
-    if not safe_name.lower().endswith(".xlsx"):
-        safe_name = f"{Path(safe_name).stem}.xlsx"
-
-    user_dir = get_user_upload_dir(user_id)
-    dest_path = (user_dir / safe_name).resolve()
-    if dest_path.parent != user_dir:
-        raise HTTPException(status_code=400, detail="Invalid file path.")
-
+    """Create .xlsx from edited OCR items (or append to an existing file), upload to Storage, and save metadata."""
     rows = [
         {
             "Item Name": it.item_name.strip(),
@@ -1154,7 +1147,113 @@ def save_ocr_excel(
     if not rows:
         raise HTTPException(status_code=400, detail="At least one item with a name is required.")
 
-    df = pd.DataFrame(rows)
+    new_df = pd.DataFrame(rows)
+    user_dir = get_user_upload_dir(user_id)
+
+    if payload.append_to_file_id:
+        existing_record = fetch_file_record(payload.append_to_file_id, user_id=user_id)
+        if not existing_record:
+            raise HTTPException(status_code=404, detail="Target file to append into was not found.")
+        safe_name = sanitize_filename(str(existing_record.get("filename") or payload.filename))
+        existing_path, _ = resolve_user_file_path(safe_name, user_id)
+        existing_df = read_dataframe(existing_path)
+        df = pd.concat([existing_df, new_df], ignore_index=True)
+        if not safe_name.lower().endswith(".xlsx"):
+            safe_name = f"{Path(safe_name).stem}.xlsx"
+        dest_path = (user_dir / safe_name).resolve()
+        if dest_path.parent != user_dir:
+            raise HTTPException(status_code=400, detail="Invalid file path.")
+        df.to_excel(dest_path, index=False, engine="openpyxl")
+    else:
+        safe_name = sanitize_filename(payload.filename)
+        if not safe_name.lower().endswith(".xlsx"):
+            safe_name = f"{Path(safe_name).stem}.xlsx"
+        dest_path = (user_dir / safe_name).resolve()
+        if dest_path.parent != user_dir:
+            raise HTTPException(status_code=400, detail="Invalid file path.")
+        df = new_df
+        df.to_excel(dest_path, index=False, engine="openpyxl")
+        existing_record = None
+
+    cache_key = f"{user_id}:{safe_name}"
+    DATAFRAME_CACHE[cache_key] = df
+    SUMMARY_CACHE[cache_key] = compute_dataset_summary(df)
+    col_names = [str(c) for c in df.columns]
+    insights = compute_ui_insights(df)
+    xlsx_bytes = dest_path.read_bytes()
+
+    file_url = upload_file_to_storage(
+        filename=safe_name,
+        contents=xlsx_bytes,
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        user_id=user_id,
+    )
+
+    if existing_record and existing_record.get("id"):
+        upload_row = update_upload_metadata(
+            file_id=str(existing_record["id"]),
+            file_url=file_url,
+            columns=col_names,
+            row_count=int(df.shape[0]),
+            col_count=int(df.shape[1]),
+            summary_json=insights,
+            user_id=user_id,
+        )
+        file_id = str(existing_record["id"])
+    else:
+        upload_row = save_upload_metadata(
+            filename=safe_name,
+            file_url=file_url,
+            columns=col_names,
+            row_count=int(df.shape[0]),
+            col_count=int(df.shape[1]),
+            summary_json=insights,
+            user_id=user_id,
+        )
+        if upload_row is None:
+            raise HTTPException(
+                status_code=500,
+                detail="Database insert failed. Upload metadata was not saved in database.",
+            )
+        file_id = str(upload_row.get("id") or safe_name)
+
+    return {
+        "file_id": file_id,
+        "filename": safe_name,
+        "file_url": file_url,
+        "rows": int(df.shape[0]),
+        "columns": col_names,
+        "summary_json": insights,
+        "supabase_saved": upload_row is not None,
+        "appended": bool(existing_record),
+    }
+
+
+@app.post("/sample-sheet")
+def create_sample_sheet(user_id: str = Depends(get_current_user)) -> dict[str, Any]:
+    """Generate and save a realistic 15-row Karnataka Kirana sample Excel sheet for quick onboarding."""
+    sample_rows = [
+        {"Date": "2026-11-01", "Item Name": "Sona Masoori Rice (25kg)", "Category": "Grains", "Qty": 4, "Price": 1350, "Total": 5400},
+        {"Date": "2026-11-02", "Item Name": "Sunflower Cooking Oil (1L)", "Category": "Oils", "Qty": 18, "Price": 145, "Total": 2610},
+        {"Date": "2026-11-03", "Item Name": "Toor Dal (1kg)", "Category": "Pulses", "Qty": 14, "Price": 165, "Total": 2310},
+        {"Date": "2026-11-04", "Item Name": "Nandini Ghee (500ml)", "Category": "Dairy", "Qty": 9, "Price": 320, "Total": 2880},
+        {"Date": "2026-11-05", "Item Name": "Coorg Filter Coffee Powder", "Category": "Beverages", "Qty": 12, "Price": 220, "Total": 2640},
+        {"Date": "2026-11-06", "Item Name": "Sugar (1kg)", "Category": "Essentials", "Qty": 25, "Price": 46, "Total": 1150},
+        {"Date": "2026-11-07", "Item Name": "Jaggery / Bella (1kg)", "Category": "Essentials", "Qty": 15, "Price": 68, "Total": 1020},
+        {"Date": "2026-11-08", "Item Name": "Byadagi Chilli Powder (500g)", "Category": "Spices", "Qty": 10, "Price": 190, "Total": 1900},
+        {"Date": "2026-11-09", "Item Name": "Ragi Flour (2kg)", "Category": "Grains", "Qty": 11, "Price": 110, "Total": 1210},
+        {"Date": "2026-11-10", "Item Name": "Tea Powder (500g)", "Category": "Beverages", "Qty": 10, "Price": 180, "Total": 1800},
+        {"Date": "2026-11-11", "Item Name": "Besan / Gram Flour (1kg)", "Category": "Pulses", "Qty": 12, "Price": 95, "Total": 1140},
+        {"Date": "2026-11-12", "Item Name": "Mustard & Jeera Pack", "Category": "Spices", "Qty": 16, "Price": 75, "Total": 1200},
+        {"Date": "2026-11-13", "Item Name": "Parle-G & Biscuits Box", "Category": "Snacks", "Qty": 20, "Price": 50, "Total": 1000},
+        {"Date": "2026-11-14", "Item Name": "Bathing Soap Pack (4x)", "Category": "Personal Care", "Qty": 14, "Price": 140, "Total": 1960},
+        {"Date": "2026-11-15", "Item Name": "Detergent Powder (1kg)", "Category": "Household", "Qty": 12, "Price": 130, "Total": 1560},
+    ]
+    safe_name = "karnataka_kirana_sample.xlsx"
+    user_dir = get_user_upload_dir(user_id)
+    dest_path = (user_dir / safe_name).resolve()
+
+    df = pd.DataFrame(sample_rows)
     df.to_excel(dest_path, index=False, engine="openpyxl")
 
     cache_key = f"{user_id}:{safe_name}"
@@ -1179,11 +1278,6 @@ def save_ocr_excel(
         summary_json=insights,
         user_id=user_id,
     )
-    if upload_row is None:
-        raise HTTPException(
-            status_code=500,
-            detail="Database insert failed. Upload metadata was not saved in database.",
-        )
     file_id = str(upload_row.get("id") or safe_name)
 
     return {
@@ -1193,7 +1287,7 @@ def save_ocr_excel(
         "rows": int(df.shape[0]),
         "columns": col_names,
         "summary_json": insights,
-        "supabase_saved": upload_row is not None,
+        "supabase_saved": True,
     }
 
 

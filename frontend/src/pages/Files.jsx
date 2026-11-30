@@ -10,10 +10,24 @@ export default function Files() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const fileRef = useRef(null);
-  const { setActiveFileId, showToast, t } = useApp();
+  const { setActiveFileId, showToast, loadSampleSheet, lang, t } = useApp();
   const { files, loading, refetch, uploadFile, deleteFile } = useFiles();
   const [search, setSearch] = useState("");
   const [pendingDelete, setPendingDelete] = useState(null);
+  const [loadingSample, setLoadingSample] = useState(false);
+
+  const handleLoadSample = async () => {
+    setLoadingSample(true);
+    try {
+      const res = await loadSampleSheet();
+      showToast("Sample Kirana sheet loaded!");
+      navigate(`/insights?file=${encodeURIComponent(res.file_id || res.filename)}`);
+    } catch (err) {
+      showToast(err.message || "Failed to load sample", true);
+    } finally {
+      setLoadingSample(false);
+    }
+  };
 
   useEffect(() => {
     if (searchParams.get("upload") === "true") {
@@ -107,13 +121,27 @@ export default function Files() {
         ) : filtered.length === 0 ? (
           <div className="py-12 text-center bg-[#FFFDF7] rounded-2xl border border-dashed border-amber-300 space-y-3">
             <p className="text-sm font-semibold text-[#0B3D2E]">{t("no_files_empty")}</p>
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="inline-flex items-center gap-2 bg-[#0E5A3E] text-white text-xs font-semibold px-4 py-2.5 rounded-xl"
-            >
-              {t("choose_file")}
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="inline-flex items-center gap-2 bg-[#0E5A3E] text-white text-xs font-semibold px-4 py-2.5 rounded-xl"
+              >
+                {t("choose_file")}
+              </button>
+              <button
+                type="button"
+                disabled={loadingSample}
+                onClick={handleLoadSample}
+                className="inline-flex items-center gap-2 bg-[#FFF8E7] hover:bg-amber-100 text-[#0B3D2E] border border-amber-300 text-xs font-semibold px-4 py-2.5 rounded-xl transition"
+              >
+                {loadingSample
+                  ? "Loading..."
+                  : lang === "kn"
+                    ? "ಮಾದರಿ ಕಿರಾಣಿ ಶೀಟ್ ಲೋಡ್ ಮಾಡಿ"
+                    : "Try Sample Kirana Sheet"}
+              </button>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

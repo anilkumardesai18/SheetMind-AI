@@ -176,6 +176,22 @@ export function AppProvider({ children }) {
     setAiOpen(true);
   }, []);
 
+  const loadSampleSheet = useCallback(async () => {
+    if (!accessToken) {
+      throw new Error("Please login to load sample sheet.");
+    }
+    const res = await fetch(`${API_URL}/sample-sheet`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "Failed to load sample sheet");
+    const fid = String(data.file_id || data.filename);
+    setActiveFileId(fid);
+    await refreshFiles();
+    return data;
+  }, [accessToken, authHeaders, setActiveFileId, refreshFiles]);
+
   const t = useCallback((key) => translate(lang, key), [lang]);
 
   const activeFile = files.find((f) => String(f.file_id || f.id) === activeFileId) || files[0] || null;
@@ -199,6 +215,7 @@ export function AppProvider({ children }) {
         refreshFiles,
         uploadFile,
         deleteFile,
+        loadSampleSheet,
         askAI,
         toasts,
         showToast,

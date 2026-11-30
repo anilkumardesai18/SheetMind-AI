@@ -25,6 +25,8 @@ export default function Snap() {
   const [filename, setFilename] = useState("handwritten_bill.xlsx");
   const [headerLang, setHeaderLang] = useState(lang);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [saveMode, setSaveMode] = useState("new");
+  const [appendTargetId, setAppendTargetId] = useState("");
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -167,7 +169,11 @@ export default function Snap() {
           "Content-Type": "application/json",
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         },
-        body: JSON.stringify({ filename: filename.trim() || "handwritten_bill.xlsx", items: clean }),
+        body: JSON.stringify({
+          filename: filename.trim() || "handwritten_bill.xlsx",
+          items: clean,
+          ...(saveMode === "append" && appendTargetId ? { append_to_file_id: appendTargetId } : {}),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.supabase_saved === false) {
@@ -176,7 +182,11 @@ export default function Snap() {
 
       setActiveFileId(String(data.file_id || data.filename));
       await refetch();
-      showToast(`Bill saved - ${clean.length} items`);
+      showToast(
+        data.appended
+          ? `Appended ${clean.length} items to ${data.filename}!`
+          : `Bill saved - ${clean.length} items`
+      );
       navigate("/files");
     } catch (err) {
       const msg = err.message || "Failed to save bill";
@@ -341,13 +351,60 @@ export default function Snap() {
               </table>
             </div>
 
+            {files.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-3 bg-[#FFFDF7] border border-amber-200 rounded-xl px-3 py-2 text-xs">
+                <label className="inline-flex items-center gap-1.5 font-semibold text-[#0B3D2E] cursor-pointer">
+                  <input
+                    type="radio"
+                    name="saveMode"
+                    checked={saveMode === "new"}
+                    onChange={() => setSaveMode("new")}
+                    className="accent-[#0E5A3E]"
+                  />
+                  <span>Save as New File</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 font-semibold text-[#0B3D2E] cursor-pointer">
+                  <input
+                    type="radio"
+                    name="saveMode"
+                    checked={saveMode === "append"}
+                    onChange={() => {
+                      setSaveMode("append");
+                      if (!appendTargetId && files[0]) {
+                        setAppendTargetId(String(files[0].file_id || files[0].id || files[0].filename));
+                      }
+                    }}
+                    className="accent-[#0E5A3E]"
+                  />
+                  <span>Append to Existing Sheet</span>
+                </label>
+              </div>
+            ) : null}
+
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-1">
-              <input
-                type="text"
-                value={filename}
-                onChange={(e) => setFilename(e.target.value)}
-                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#0E5A3E]"
-              />
+              {saveMode === "append" && files.length > 0 ? (
+                <select
+                  value={appendTargetId}
+                  onChange={(e) => setAppendTargetId(e.target.value)}
+                  className="flex-1 rounded-xl border border-amber-300 bg-[#FFFDF7] px-3 py-2 text-xs font-semibold text-[#0B3D2E] focus:outline-none focus:ring-2 focus:ring-[#0E5A3E]"
+                >
+                  {files.map((u) => {
+                    const fid = String(u.file_id || u.id || u.filename);
+                    return (
+                      <option key={fid} value={fid}>
+                        Append to: {u.filename} ({u.rows_count ?? u.rows ?? 0} rows)
+                      </option>
+                    );
+                  })}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={filename}
+                  onChange={(e) => setFilename(e.target.value)}
+                  className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-[#0E5A3E]"
+                />
+              )}
               <div className="flex items-center gap-2">
                 <button
                   type="button"
