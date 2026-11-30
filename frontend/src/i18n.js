@@ -86,6 +86,12 @@ export const I18N = {
     view_3d: "Leaderboard",
     ranked_items: "Top Items Leaderboard",
     metric_label: "Metric",
+    compare_files: "Compare Files",
+    close_compare: "Close Compare",
+    compare_with: "Compare with",
+    revenue_change: "Revenue / Metric Change",
+    side_by_side: "Side-by-Side Item Comparison",
+    top_changes: "Top Item Changes",
   },
   kn: {
     brand_subtitle: "ನಿಮ್ಮ ವ್ಯಾಪಾರ ಡೇಟಾ ವಿಶ್ಲೇಷಕ",
@@ -174,6 +180,12 @@ export const I18N = {
     view_3d: "ರ‍್ಯಾಂಕ್ ಪಟ್ಟಿ",
     ranked_items: "ಅಗ್ರ ವಸ್ತುಗಳ ಪಟ್ಟಿ",
     metric_label: "ಮಾಪನ",
+    compare_files: "ಫೈಲ್ ಹೋಲಿಸಿ",
+    close_compare: "ಹೋಲಿಕೆ ಮುಚ್ಚಿ",
+    compare_with: "ಇದರೊಂದಿಗೆ ಹೋಲಿಸಿ",
+    revenue_change: "ಮಾರಾಟ ಬದಲಾವಣೆ",
+    side_by_side: "ವಸ್ತುಗಳ ಹೋಲಿಕೆ ಚಾರ್ಟ್",
+    top_changes: "ಪ್ರಮುಖ ಬದಲಾವಣೆಗಳು",
   },
 };
 

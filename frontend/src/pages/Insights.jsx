@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   Award,
+  GitCompare,
   IndianRupee,
   Printer,
   RefreshCw,
@@ -15,6 +16,7 @@ import KPICard from "../components/KPICard";
 import Charts from "../components/Charts";
 import SmartTakeaways from "../components/SmartTakeaways";
 import DataExplorer from "../components/DataExplorer";
+import ComparePanel from "../components/ComparePanel";
 import { API_URL, useApp } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import { useFiles } from "../hooks/useFiles";
@@ -30,6 +32,7 @@ export default function Insights() {
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [selectedMetric, setSelectedMetric] = useState("");
   const [selectedItem, setSelectedItem] = useState("");
+  const [compareOpen, setCompareOpen] = useState(false);
 
   const urlFile = searchParams.get("file");
   const selectedFile =
@@ -196,6 +199,20 @@ export default function Insights() {
 
           {selectedFile ? (
             <>
+              {files.length >= 2 ? (
+                <button
+                  type="button"
+                  onClick={() => setCompareOpen((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition ${
+                    compareOpen
+                      ? "bg-[#0B3D2E] text-white border-[#0B3D2E]"
+                      : "bg-[#FFF8E7] hover:bg-amber-100 text-[#0B3D2E] border-amber-200"
+                  }`}
+                >
+                  <GitCompare size={14} />
+                  <span>{compareOpen ? t("close_compare") : t("compare_files")}</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={handleShareWhatsApp}
@@ -282,6 +299,18 @@ export default function Insights() {
         </section>
       ) : (
         <>
+          {compareOpen && files.length >= 2 ? (
+            <ComparePanel
+              primaryFile={selectedFile}
+              primaryTotal={totalSales}
+              primaryRowsCount={rowsCount}
+              primaryItems={mergedSummary.top_items}
+              primaryMetric={activeMetric}
+              files={files}
+              onClose={() => setCompareOpen(false)}
+            />
+          ) : null}
+
           <SmartTakeaways
             filename={selectedFile.filename}
             totalSales={totalSales}

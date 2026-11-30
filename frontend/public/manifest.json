@@ -1,0 +1,39 @@
+{
+  "name": "SheetMind-AI — Smart Shopkeeper Analyst",
+  "short_name": "SheetMind-AI",
+  "description": "Bilingual (English & Kannada) AI spreadsheet & bill analyzer for Karnataka shopkeepers.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FFF8E7",
+  "theme_color": "#0B3D2E",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/shopkeeper.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Snap a Bill",
+      "short_name": "Snap Bill",
+      "url": "/snap",
+      "icons": [{ "src": "/icon.svg", "sizes": "any" }]
+    },
+    {
+      "name": "Analytics Insights",
+      "short_name": "Insights",
+      "url": "/insights",
+      "icons": [{ "src": "/icon.svg", "sizes": "any" }]
+    }
+  ]
+}
+
