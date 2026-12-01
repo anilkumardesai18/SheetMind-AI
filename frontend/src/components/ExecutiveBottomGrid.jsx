@@ -106,10 +106,11 @@ export default function ExecutiveBottomGrid({
 }) {
   const { lang, t } = useApp();
   const chartItems = lowItems.length > 0 ? lowItems : items;
+  const isCurr = isCurrencyMetric(activeMetric);
   const leftTitle =
     lowItems.length > 0
       ? lang === "kn"
-        ? "ಕಡಿಮೆ ಮಾರಾಟವಾದ ವಸ್ತುಗಳು (Slow-Moving)"
+        ? "ಕಡಿಮೆ ಮಾರಾಟವಾದ ವಸ್ತುಗಳು"
         : "Slow-Moving / Low Performing Items"
       : viewMode === "rank"
         ? t("ranked_items")
@@ -127,7 +128,7 @@ export default function ExecutiveBottomGrid({
     {
       num: "02",
       title: lang === "kn" ? "ಸರಾಸರಿ" : "Average",
-      val: formatMetricValue(metricStats?.avg ?? 0, activeMetric, 0),
+      val: formatMetricValue(metricStats?.avg ?? 0, activeMetric, isCurr ? 0 : 1),
       sub: lang === "kn" ? "ಪ್ರತಿ ದಾಖಲೆ" : "Per record",
       filterName: "",
     },
@@ -189,7 +190,13 @@ export default function ExecutiveBottomGrid({
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartItems.length ? chartItems : trendData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#F3E5C3" vertical={false} />
-                <XAxis dataKey={chartItems.length ? "name" : "label"} tick={{ fontSize: 10 }} />
+                <XAxis
+                  dataKey={chartItems.length ? "name" : "label"}
+                  interval={0}
+                  height={36}
+                  tick={{ fontSize: 10 }}
+                  tickFormatter={(v) => (String(v).length > 11 ? `${String(v).slice(0, 10)}…` : v)}
+                />
                 <YAxis tick={{ fontSize: 10 }} width={45} />
                 <Tooltip content={<BilingualTooltip lang={lang} metricName={activeMetric} />} />
                 <Bar

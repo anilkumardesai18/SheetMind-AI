@@ -132,12 +132,30 @@ export default function ExecutiveMiddleGrid({
   const maxVal = metricStats?.max ?? Math.max(...items.map((i) => Number(i.value) || 0), 0);
   const minVal = metricStats?.min ?? Math.min(...items.map((i) => Number(i.value) || 0), 0);
 
+  const sparkSeries = React.useMemo(() => {
+    let cum = 0;
+    let runMax = 0;
+    let runMin = trendData.length ? Number(trendData[0].Sales) || 0 : 0;
+    return trendData.map((d) => {
+      const v = Number(d.Sales) || 0;
+      cum += v;
+      runMax = Math.max(runMax, v);
+      runMin = Math.min(runMin, v);
+      return { label: d.label, total: cum, avg: v, max: runMax, min: runMin };
+    });
+  }, [trendData]);
+
   const sparkCards = [
-    { key: "total", label: t("stat_total"), value: totalSales, color: "#0E5A3E" },
-    { key: "avg", label: t("stat_avg"), value: avgVal, color: "#147A55" },
-    { key: "max", label: t("stat_max"), value: maxVal, color: "#38BDF8" },
-    { key: "min", label: t("stat_min"), value: minVal, color: "#F59E0B" },
+    { key: "total", dataKey: "total", label: t("stat_total"), value: totalSales, color: "#0E5A3E" },
+    { key: "avg", dataKey: "avg", label: t("stat_avg"), value: avgVal, color: "#147A55" },
+    { key: "max", dataKey: "max", label: t("stat_max"), value: maxVal, color: "#38BDF8" },
+    { key: "min", dataKey: "min", label: t("stat_min"), value: minVal, color: "#F59E0B" },
   ];
+
+  const periodLabels =
+    lang === "kn"
+      ? { Week: "ವಾರ", Month: "ತಿಂಗಳು", Year: "ವರ್ಷ" }
+      : { Week: "Week", Month: "Month", Year: "Year" };
 
   const miniTableItems = items.slice(0, 5);
 
@@ -181,7 +199,7 @@ export default function ExecutiveMiddleGrid({
                   period === p ? "bg-[#0E5A3E] text-white" : "text-slate-600 hover:text-[#0B3D2E]"
                 }`}
               >
-                {p}
+                {periodLabels[p]}
               </button>
             ))}
           </div>
@@ -210,7 +228,7 @@ export default function ExecutiveMiddleGrid({
                 <Area
                   type="monotone"
                   dataKey="Sales"
-                  name={t("legend_sales")}
+                  name={isCurr ? t("legend_sales") : activeMetric || t("legend_sales")}
                   stroke="#0E5A3E"
                   strokeWidth={2.5}
                   fill="url(#smGradSales)"
@@ -246,10 +264,10 @@ export default function ExecutiveMiddleGrid({
                 </div>
                 <div className="w-24 h-10 shrink-0">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={trendData}>
+                    <AreaChart data={sparkSeries}>
                       <Area
                         type="monotone"
-                        dataKey="Sales"
+                        dataKey={sc.dataKey}
                         stroke={sc.color}
                         strokeWidth={2}
                         fill={sc.color}

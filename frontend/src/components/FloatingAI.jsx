@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AudioLines, MessageCircle, Mic, SendHorizontal, Sparkles, Square, Volume2, X } from "lucide-react";
+import { AudioLines, Mic, SendHorizontal, Sparkles, Square, Volume2, X } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { speakText, stopSpeaking } from "../utils/formatters";
 import MicPopup from "./MicPopup";
@@ -109,9 +109,9 @@ export default function FloatingAI() {
 
   return (
     <>
-      {/* Animated Pop-up Mascot + Waving Cloud */}
+      {/* Animated Pop-up Waving Speech Cloud */}
       {!aiOpen && !liveOpen && showMascot ? (
-        <div className="sm-mascot-pop fixed bottom-[170px] right-4 md:bottom-24 md:right-6 z-[999] flex items-end gap-2 max-w-[260px]">
+        <div className="sm-mascot-pop fixed bottom-[172px] right-4 md:bottom-24 md:right-6 z-[999] max-w-[245px]">
           <div
             onClick={() => {
               setShowMascot(false);
@@ -149,15 +149,6 @@ export default function FloatingAI() {
               <span>{t("live_voice")}</span>
             </button>
           </div>
-          <img
-            src="/assets/ai-assistant.png"
-            alt="SheetMind AI Mascot"
-            onClick={() => {
-              setShowMascot(false);
-              setAiOpen(true);
-            }}
-            className="w-12 h-12 rounded-full object-cover border-2 border-[#0E5A3E] shadow-lg cursor-pointer shrink-0 bg-[#FFF8E7]"
-          />
         </div>
       ) : null}
 
@@ -170,10 +161,17 @@ export default function FloatingAI() {
           setShowMascot(false);
           setAiOpen(!aiOpen);
         }}
-        aria-label="Open SheetMind-AI Chat"
-        className="sm-fab-spring fixed bottom-[100px] right-4 md:bottom-6 md:right-6 z-[999] w-[60px] h-[60px] rounded-full bg-[#0E5A3E] hover:bg-[#0B3D2E] text-white shadow-[0_10px_25px_rgba(11,61,46,0.35)] flex items-center justify-center active:scale-95 transition-transform"
+        aria-label="Open SheetMind-AI Assistant"
+        className="sm-fab-spring fixed bottom-[100px] right-4 md:bottom-6 md:right-6 z-[999] w-[62px] h-[62px] rounded-full bg-[#FFF8E7] border-2 border-[#0E5A3E] shadow-[0_10px_25px_rgba(11,61,46,0.35)] flex items-center justify-center active:scale-95 transition-transform hover:scale-105 p-0.5"
       >
-        <MessageCircle size={26} />
+        <img
+          src="/assets/ai-assistant.png"
+          alt="SheetMind-AI"
+          className="w-full h-full rounded-full object-cover"
+        />
+        <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#0E5A3E] border-2 border-white flex items-center justify-center">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />
+        </span>
       </button>
 
       {aiOpen ? (
