@@ -20,6 +20,7 @@ import Charts from "../components/Charts";
 import SmartTakeaways from "../components/SmartTakeaways";
 import DataExplorer from "../components/DataExplorer";
 import ComparePanel from "../components/ComparePanel";
+import PdfLanguageModal from "../components/PdfLanguageModal";
 import { API_URL, useApp } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import { useFiles } from "../hooks/useFiles";
@@ -39,6 +40,7 @@ export default function Insights() {
   const [selectedSheet, setSelectedSheet] = useState("");
   const [selectedItem, setSelectedItem] = useState("");
   const [compareOpen, setCompareOpen] = useState(false);
+  const [pdfLangModalOpen, setPdfLangModalOpen] = useState(false);
 
   const urlFile = searchParams.get("file");
   const focusSection = searchParams.get("focus") || "";
@@ -175,15 +177,16 @@ export default function Insights() {
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
   };
 
-  const handleDownloadPdf = async () => {
+  const handleDownloadPdf = async (reportLang = lang || "en") => {
     if (!selectedId || !accessToken) return;
+    setPdfLangModalOpen(false);
     setDownloadingPdf(true);
     try {
       const qs = new URLSearchParams({
         ...(activeMetric ? { metric: activeMetric } : {}),
         ...(details?.active_sheet ? { sheet: details.active_sheet } : {}),
         ...(shopName ? { shop_name: shopName } : {}),
-        lang: lang || "en",
+        lang: reportLang,
       }).toString();
       const res = await fetch(`${API_URL}/files/${encodeURIComponent(selectedId)}/report.pdf?${qs}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
@@ -315,7 +318,7 @@ export default function Insights() {
               <button
                 type="button"
                 disabled={downloadingPdf}
-                onClick={handleDownloadPdf}
+                onClick={() => setPdfLangModalOpen(true)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 text-[#0B3D2E] border border-amber-200 transition"
               >
                 <FileDown size={14} />
@@ -499,6 +502,12 @@ export default function Insights() {
           </div>
         </div>
       ) : null}
+
+      <PdfLanguageModal
+        open={pdfLangModalOpen}
+        onClose={() => setPdfLangModalOpen(false)}
+        onSelect={(chosenLang) => handleDownloadPdf(chosenLang)}
+      />
     </Layout>
   );
 }

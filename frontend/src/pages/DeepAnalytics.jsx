@@ -6,6 +6,7 @@ import {
   BarChart3,
   CheckCircle2,
   Download,
+  FileDown,
   FileSpreadsheet,
   Layers,
   Search,
@@ -29,6 +30,7 @@ import {
   YAxis,
 } from "recharts";
 import Layout from "../components/Layout";
+import PdfLanguageModal from "../components/PdfLanguageModal";
 import { API_URL, useApp } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import { useFiles } from "../hooks/useFiles";
@@ -66,7 +68,7 @@ function findColumn(columns, patterns, exclude = []) {
 
 export default function DeepAnalytics() {
   const { session } = useAuth();
-  const { lang, t } = useApp();
+  const { lang, shopName, showToast, t } = useApp();
   const { files } = useFiles();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -88,6 +90,8 @@ export default function DeepAnalytics() {
   const [details, setDetails] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [pdfLangModalOpen, setPdfLangModalOpen] = useState(false);
 
   const [activeTab, setActiveTab] = useState("overview");
   const [periodFilter, setPeriodFilter] = useState("ALL");
@@ -514,6 +518,39 @@ export default function DeepAnalytics() {
 
   const metricName = schema?.totalCol || "Spend";
 
+  const handleDownloadPdf = async (reportLang = lang || "en") => {
+    if (!activeFileId || !session?.access_token) return;
+    setPdfLangModalOpen(false);
+    setDownloadingPdf(true);
+    try {
+      const qs = new URLSearchParams({
+        ...(metricName ? { metric: metricName } : {}),
+        ...(details?.active_sheet ? { sheet: details.active_sheet } : {}),
+        ...(shopName ? { shop_name: shopName } : {}),
+        lang: reportLang,
+      }).toString();
+      const res = await fetch(`${API_URL}/files/${encodeURIComponent(activeFileId)}/report.pdf?${qs}`, {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || "Failed to generate PDF report");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(details?.filename || "report").replace(/\.[^.]+$/, "")}_report.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("PDF report downloaded!");
+    } catch (err) {
+      showToast(err.message || "PDF export failed", true);
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   return (
     <Layout
       title={t("deep_card_badge")}
@@ -559,6 +596,15 @@ export default function DeepAnalytics() {
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                disabled={downloadingPdf}
+                onClick={() => setPdfLangModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B3D2E] hover:bg-[#0E5A3E] text-white text-xs font-semibold transition-colors shrink-0"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span>{downloadingPdf ? t("generating_pdf") : t("download_pdf")}</span>
+              </button>
             </div>
           ) : null}
         </div>
@@ -1271,6 +1317,12 @@ export default function DeepAnalytics() {
           )}
         </>
       )}
+
+      <PdfLanguageModal
+        open={pdfLangModalOpen}
+        onClose={() => setPdfLangModalOpen(false)}
+        onSelect={(chosenLang) => handleDownloadPdf(chosenLang)}
+      />
     </Layout>
   );
 }

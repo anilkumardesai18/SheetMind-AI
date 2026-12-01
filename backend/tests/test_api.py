@@ -95,6 +95,48 @@ class TestSheetMindAPI(unittest.TestCase):
         )
         self.assertTrue(pdf_bytes.startswith(b"%PDF"))
 
+        multi_df = pd.DataFrame(
+            [
+                {"Month": "July", "Item Name": "Rice (5kg)", "Qty": 1, "Price": 280, "Total": 280},
+                {"Month": "July", "Item Name": "Sugar (1kg)", "Qty": 2, "Price": 45, "Total": 90},
+                {"Month": "August", "Item Name": "Rice (5kg)", "Qty": 1, "Price": 310, "Total": 310},
+                {"Month": "August", "Item Name": "Sugar (1kg)", "Qty": 1, "Price": 50, "Total": 50},
+            ]
+        )
+        multi_pdf = generate_pdf_report(
+            filename="4_months.xlsx",
+            shop_name="Anil Kirana",
+            df=multi_df,
+            active_metric="Total",
+            numeric_totals={"Total": {"sum": 730, "avg": 182.5, "min": 50, "max": 310}},
+            top_items=[
+                {"name": "Rice (5kg)", "full_name": "Rice (5kg)", "value": 590, "percent": 80.8, "count": 2},
+                {"name": "Sugar (1kg)", "full_name": "Sugar (1kg)", "value": 140, "percent": 19.2, "count": 2},
+            ],
+            low_items=[
+                {"name": "Sugar (1kg)", "full_name": "Sugar (1kg)", "value": 140, "percent": 19.2, "count": 2},
+            ],
+            active_category="Item Name",
+            report_lang="kn",
+        )
+        self.assertTrue(multi_pdf.startswith(b"%PDF"))
+        self.assertGreater(len(multi_pdf), len(pdf_bytes))
+
+        bilingual_pdf = generate_pdf_report(
+            filename="4_months.xlsx",
+            shop_name="Anil Kirana",
+            df=multi_df,
+            active_metric="Total",
+            numeric_totals={"Total": {"sum": 730, "avg": 182.5, "min": 50, "max": 310}},
+            top_items=[
+                {"name": "Rice (5kg)", "full_name": "Rice (5kg)", "value": 590, "percent": 80.8, "count": 2},
+                {"name": "Sugar (1kg)", "full_name": "Sugar (1kg)", "value": 140, "percent": 19.2, "count": 2},
+            ],
+            active_category="Item Name",
+            report_lang="bilingual",
+        )
+        self.assertTrue(bilingual_pdf.startswith(b"%PDF"))
+
     def test_multi_sheet_and_stacked_csv_parser(self) -> None:
         import tempfile
 

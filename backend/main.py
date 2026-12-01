@@ -1115,7 +1115,9 @@ def download_pdf_report(
         numeric_totals=details.get("numeric_totals") or {},
         top_items=details.get("top_items") or [],
         low_items=details.get("low_items") or [],
-        bilingual=(lang == "kn" or True),
+        bilingual=(lang in ("kn", "bilingual")),
+        active_category=details.get("active_category"),
+        report_lang=lang,
     )
     pdf_name = f"{Path(safe_name).stem}_report.pdf"
     return Response(

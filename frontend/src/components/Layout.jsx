@@ -234,18 +234,18 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sm-header-down px-3 sm:px-7 pt-4 pb-2 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center text-[#0B3D2E] shadow-sm shrink-0">
-              <Store size={22} />
+        <header className="sm-header-down px-3 sm:px-7 pt-4 pb-2 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center text-[#0B3D2E] shadow-sm shrink-0">
+              <Store size={20} />
             </div>
-            <div className="min-w-0">
-              <h2 className="text-base sm:text-xl font-bold text-[#152920] leading-tight truncate">{headerTitle}</h2>
-              <p className="text-xs sm:text-sm text-slate-600 truncate">{headerSub}</p>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm sm:text-xl font-bold text-[#152920] leading-tight truncate">{headerTitle}</h2>
+              <p className="text-[11px] sm:text-sm text-slate-600 truncate">{headerSub}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 relative">
+          <div className="flex items-center gap-1.5 sm:gap-2 relative shrink-0">
             <LanguageToggle />
             <button
               type="button"
