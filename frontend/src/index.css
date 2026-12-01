@@ -20,9 +20,21 @@ html.dark .bg-white {
 }
 
 html.dark .bg-\[\#FFFDF7\],
-html.dark .bg-\[\#FFF8E7\] {
-  background-color: #0F231C !important;
+html.dark .bg-\[\#FFF8E7\],
+html.dark .bg-\[\#E9F4EA\],
+html.dark .bg-emerald-50,
+html.dark .bg-amber-50,
+html.dark .bg-amber-100 {
+  background-color: #132A22 !important;
   color: #E2E8F0 !important;
+  border-color: #1E4638 !important;
+}
+
+html.dark .border-amber-200,
+html.dark .border-amber-200\/80,
+html.dark .border-amber-100,
+html.dark .border-emerald-200,
+html.dark .border-emerald-200\/80 {
   border-color: #1E4638 !important;
 }
 
@@ -37,6 +49,12 @@ html.dark .text-\[\#152920\],
 html.dark .text-\[\#18382B\],
 html.dark .text-\[\#1E1B4B\] {
   color: #A7F3D0 !important;
+}
+
+html.dark .text-emerald-700,
+html.dark .text-\[\#0E5A3E\],
+html.dark .text-\[\#147A55\] {
+  color: #6EE7B7 !important;
 }
 
 html.dark .text-slate-800,
