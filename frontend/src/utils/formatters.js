@@ -12,7 +12,45 @@ export function formatMetricValue(val, metricName, decimals = 2) {
   return isCurrencyMetric(metricName) ? `₹${formatted}` : formatted;
 }
 
+export function normalizeSpeechText(text, langHint = "") {
+  let s = String(text || "").trim();
+  const isKn = String(langHint).toLowerCase().startsWith("kn") || /[\u0C80-\u0CFF]/.test(s);
+  const rupeeWord = isKn ? "ರೂಪಾಯಿ " : "rupees ";
+  s = s.replace(/₹\s*([0-9][0-9,]*(?:\.[0-9]+)?)/g, (_, num) => `${num.replace(/,/g, "")} ${rupeeWord}`);
+  s = s.replace(/(\d+(?:\.\d+)?)\s*kg\b/gi, "$1 K G");
+  s = s.replace(/(\d+(?:\.\d+)?)\s*ml\b/gi, "$1 M L");
+  s = s.replace(/(\d+(?:\.\d+)?)\s*g\b/gi, "$1 grams");
+  s = s.replace(/(\d+(?:\.\d+)?)\s*pcs\b/gi, "$1 pieces");
+  s = s.replace(/(\d+(?:\.\d+)?)\s*l\b/gi, "$1 liters");
+  return s.replace(/\s+/g, " ").trim();
+}
+
+let _ttsApiUrl = "";
+let _ttsToken = "";
+let _activeAudio = null;
+let _activeAudioUrl = "";
+let _speechSessionId = 0;
+
+export function setTtsConfig(apiUrl, token) {
+  _ttsApiUrl = (apiUrl || "").replace(/\/+$/, "");
+  _ttsToken = token || "";
+}
+
 export function stopSpeaking() {
+  _speechSessionId += 1;
+  if (_activeAudio) {
+    try {
+      _activeAudio.pause();
+      _activeAudio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    _activeAudio = null;
+  }
+  if (_activeAudioUrl) {
+    URL.revokeObjectURL(_activeAudioUrl);
+    _activeAudioUrl = "";
+  }
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
@@ -65,24 +103,25 @@ function selectPreferredFemaleVoice(targetLang) {
   return [...candidates].sort((a, b) => scoreVoice(b) - scoreVoice(a))[0] || null;
 }
 
-export function speakText(text, { langHint, onEnd, onError } = {}) {
+function speakBrowserFallback(cleanText, targetLang, sessionId, onEnd, onError) {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
     if (onError) onError("Voice playback is not supported in this browser.");
-    return false;
+    return;
   }
-  window.speechSynthesis.cancel();
-  const hasKannada = /[\u0C80-\u0CFF]/.test(text);
-  const targetLang = langHint || (hasKannada ? "kn-IN" : "en-IN");
-
   const runSpeak = () => {
-    const utterance = new SpeechSynthesisUtterance(text);
+    if (sessionId !== _speechSessionId) return;
+    const utterance = new SpeechSynthesisUtterance(cleanText);
     utterance.lang = targetLang;
     const preferred = selectPreferredFemaleVoice(targetLang);
     if (preferred) utterance.voice = preferred;
     utterance.pitch = 1.04;
     utterance.rate = 0.96;
-    utterance.onend = () => onEnd && onEnd();
-    utterance.onerror = () => onEnd && onEnd();
+    utterance.onend = () => {
+      if (sessionId === _speechSessionId && onEnd) onEnd();
+    };
+    utterance.onerror = () => {
+      if (sessionId === _speechSessionId && onEnd) onEnd();
+    };
     window.speechSynthesis.speak(utterance);
   };
 
@@ -95,5 +134,66 @@ export function speakText(text, { langHint, onEnd, onError } = {}) {
   } else {
     runSpeak();
   }
+}
+
+export function speakText(text, { langHint, onEnd, onError } = {}) {
+  stopSpeaking();
+  const sessionId = _speechSessionId;
+  const hasKannada = /[\u0C80-\u0CFF]/.test(text);
+  const targetLang = langHint || (hasKannada ? "kn-IN" : "en-IN");
+  const cleanText = normalizeSpeechText(text, targetLang);
+
+  if (_ttsApiUrl && _ttsToken) {
+    const langCode = targetLang.toLowerCase().startsWith("kn") ? "kn" : "en";
+    fetch(`${_ttsApiUrl}/tts`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${_ttsToken}`,
+      },
+      body: JSON.stringify({
+        text: cleanText,
+        language: langCode,
+        voice_name: "Leda",
+      }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error("Gemini TTS unavailable");
+        return res.blob();
+      })
+      .then((blob) => {
+        if (sessionId !== _speechSessionId) return;
+        const url = URL.createObjectURL(blob);
+        _activeAudioUrl = url;
+        const audio = new Audio(url);
+        _activeAudio = audio;
+        audio.onended = () => {
+          if (sessionId === _speechSessionId) {
+            stopSpeaking();
+            if (onEnd) onEnd();
+          }
+        };
+        audio.onerror = () => {
+          if (sessionId === _speechSessionId) {
+            stopSpeaking();
+            speakBrowserFallback(cleanText, targetLang, sessionId, onEnd, onError);
+          }
+        };
+        audio.play().catch(() => {
+          if (sessionId === _speechSessionId) {
+            stopSpeaking();
+            speakBrowserFallback(cleanText, targetLang, sessionId, onEnd, onError);
+          }
+        });
+      })
+      .catch(() => {
+        if (sessionId === _speechSessionId) {
+          speakBrowserFallback(cleanText, targetLang, sessionId, onEnd, onError);
+        }
+      });
+    return true;
+  }
+
+  speakBrowserFallback(cleanText, targetLang, sessionId, onEnd, onError);
   return true;
 }

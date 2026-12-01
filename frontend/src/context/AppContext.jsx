@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { translate } from "../i18n";
 import { useAuth } from "./AuthContext";
+import { setTtsConfig } from "../utils/formatters";
 
 export const API_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 
@@ -108,6 +109,10 @@ export function AppProvider({ children }) {
   }, [accessToken, authHeaders]);
 
   useEffect(() => {
+    setTtsConfig(API_URL, accessToken);
+  }, [accessToken]);
+
+  useEffect(() => {
     refreshFiles();
   }, [refreshFiles]);
 
@@ -151,9 +156,10 @@ export function AppProvider({ children }) {
   );
 
   const askAI = useCallback(
-    async (question, filename, sheetName = "") => {
+    async (question, filename, sheetName = "", overrideLang = "") => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 30000);
+      const targetLang = overrideLang || lang;
       try {
         const res = await fetch(`${API_URL}/ask`, {
           method: "POST",
@@ -162,7 +168,7 @@ export function AppProvider({ children }) {
           body: JSON.stringify({
             question: question.trim(),
             filename,
-            language: lang,
+            language: targetLang,
             ...(sheetName ? { sheet_name: sheetName } : {}),
           }),
         });

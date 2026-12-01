@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { BarChart3, FilterX, ListOrdered } from "lucide-react";
-import { useApp } from "../context/AppContext";
+import { API_URL, useApp } from "../context/AppContext";
+import { useAuth } from "../context/AuthContext";
 import { formatMetricValue, isCurrencyMetric, speakText, stopSpeaking } from "../utils/formatters";
 import ExecutiveRingsRow from "./ExecutiveRingsRow";
 import ExecutiveMiddleGrid from "./ExecutiveMiddleGrid";
@@ -8,6 +9,8 @@ import ExecutiveBottomGrid from "./ExecutiveBottomGrid";
 
 export default function Charts({
   summary,
+  filename = "",
+  activeSheet = "",
   lowItems = [],
   rows = [],
   rowsCount = 0,
@@ -20,6 +23,7 @@ export default function Charts({
   focusSection = "",
 }) {
   const { lang, showToast, t } = useApp();
+  const { accessToken } = useAuth();
   const [period, setPeriod] = useState("Week");
   const [topN, setTopN] = useState(5);
   const [viewMode, setViewMode] = useState("bar");
@@ -45,34 +49,65 @@ export default function Charts({
   const allItems = useMemo(() => (Array.isArray(summary?.top_items) ? summary.top_items : []), [summary]);
   const items = useMemo(() => allItems.slice(0, topN), [allItems, topN]);
 
-  const handleExplainCard = (cardKey) => {
+  const handleExplainCard = async (cardKey) => {
     if (speakingCard === cardKey) {
       stopSpeaking();
       setSpeakingCard("");
       return;
     }
-    const totalVal = formatMetricValue(summary?.total_sales || 0, activeMetric, 0);
-    const top1 = items[0];
-    let script = "";
-    if (cardKey === "sales") {
-      script =
-        lang === "kn"
-          ? `ಮಾರಾಟ ವಿವರ: ಒಟ್ಟು ${activeMetric} ${totalVal} ಆಗಿದೆ. ${period} ಟ್ರೆಂಡ್ ಚಾರ್ಟ್ ನಿಮ್ಮ ವ್ಯಾಪಾರದ ಏರಿಳಿತವನ್ನು ತೋರಿಸುತ್ತದೆ.`
-          : `Sales overview: Total ${activeMetric} is ${totalVal}. The ${period} trend chart shows how your numbers move across records.`;
-    } else if (cardKey === "top_items") {
-      script = top1
-        ? lang === "kn"
-          ? `ಹೆಚ್ಚು ಮಾರಾಟವಾದ ವಸ್ತುಗಳಲ್ಲಿ ${top1.full_name || top1.name} ಮೊದಲ ಸ್ಥಾನದಲ್ಲಿದೆ (${top1.percent} ಪ್ರತಿಶತ ಪಾಲು). ಯಾವುದೇ ವಸ್ತುವಿನ ಮೇಲೆ ಕ್ಲಿಕ್ ಮಾಡಿ ವಿವರ ನೋಡಿ.`
-          : `In top selling items, ${top1.full_name || top1.name} leads with ${top1.percent} percent share. Click any row or slice to filter the table below.`
-        : "No item breakdown available yet.";
-    } else {
-      script = top1
-        ? lang === "kn"
-          ? `ಟಾಪ್ ${items.length} ವಸ್ತುಗಳ ಪಟ್ಟಿಯಲ್ಲಿ ${top1.full_name || top1.name} ಅಗ್ರಸ್ಥಾನದಲ್ಲಿದೆ. ಮೌಲ್ಯ ${formatMetricValue(top1.value, activeMetric, 0)}.`
-          : `In the top ${items.length} breakdown, ${top1.full_name || top1.name} is ranked #1 with ${formatMetricValue(top1.value, activeMetric, 0)}.`
-        : "No breakdown data available.";
-    }
+
     setSpeakingCard(cardKey);
+    let script = "";
+
+    if (filename && accessToken) {
+      try {
+        const res = await fetch(`${API_URL}/explain-card`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            card_type: cardKey,
+            filename,
+            sheet_name: activeSheet || null,
+            metric: activeMetric || null,
+            language: lang,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.explanation) script = data.explanation;
+        }
+      } catch {
+        // fall back to local card-specific summary
+      }
+    }
+
+    if (!script) {
+      const totalVal = formatMetricValue(summary?.total_sales || 0, activeMetric, 0);
+      const top1 = items[0];
+      const low1 = lowItems[0];
+      if (cardKey === "sales") {
+        script =
+          lang === "kn"
+            ? `ಮಾರಾಟ ವಿವರ: ಒಟ್ಟು ${activeMetric} ${totalVal} ಆಗಿದೆ. ${period} ಟ್ರೆಂಡ್ ಚಾರ್ಟ್ ನಿಮ್ಮ ವ್ಯಾಪಾರದ ಏರಿಳಿತವನ್ನು ತೋರಿಸುತ್ತದೆ.`
+            : `Sales overview: Total ${activeMetric} is ${totalVal}. The ${period} trend chart shows how your numbers move across records.`;
+      } else if (cardKey === "top_items") {
+        script = top1
+          ? lang === "kn"
+            ? `ಹೆಚ್ಚು ಮಾರಾಟವಾದ ವಸ್ತುಗಳಲ್ಲಿ ${top1.full_name || top1.name} ಮೊದಲ ಸ್ಥಾನದಲ್ಲಿದೆ (${top1.percent} ಪ್ರತಿಶತ ಪಾಲು).`
+            : `In top selling items, ${top1.full_name || top1.name} leads with ${top1.percent} percent share.`
+          : "No top selling item breakdown available yet.";
+      } else {
+        script = low1
+          ? lang === "kn"
+            ? `ಕಡಿಮೆ ಮಾರಾಟವಾದ ವಸ್ತುಗಳಲ್ಲಿ ${low1.full_name || low1.name} ಅತ್ಯಂತ ಕಡಿಮೆ ಮೌಲ್ಯ (${formatMetricValue(low1.value, activeMetric, 0)}) ಹೊಂದಿದೆ.`
+            : `In slow-moving items, ${low1.full_name || low1.name} has the lowest ${activeMetric} at ${formatMetricValue(low1.value, activeMetric, 0)}.`
+          : "No slow-moving item breakdown available.";
+      }
+    }
+
     speakText(script, {
       langHint: lang === "kn" ? "kn-IN" : "en-IN",
       onEnd: () => setSpeakingCard(""),

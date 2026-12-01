@@ -411,6 +411,8 @@ export default function Insights() {
 
           <Charts
             summary={mergedSummary}
+            filename={selectedFile.filename}
+            activeSheet={details?.active_sheet || ""}
             lowItems={details?.low_items || []}
             rows={details?.rows || []}
             rowsCount={rowsCount}

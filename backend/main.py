@@ -1,8 +1,11 @@
 import ast
+import base64
 import json
 import os
 import re
+import struct
 import time
+import urllib.request
 from pathlib import Path
 from typing import Any, Literal
 
@@ -1455,6 +1458,220 @@ def save_excel(
         "supabase_saved": upload_row is not None,
         "summary_json": insights,
     }
+
+
+class TTSRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=2500)
+    language: str = Field(default="en")
+    voice_name: str = Field(default="Leda")
+
+
+class ExplainCardRequest(BaseModel):
+    card_type: Literal["sales", "top_items", "breakdown"]
+    filename: str = Field(..., min_length=1)
+    sheet_name: str | None = Field(default=None)
+    metric: str | None = Field(default=None)
+    language: str = Field(default="en")
+
+
+def normalize_speech_text(text: str, language: str = "en") -> str:
+    """Normalize units & currency symbols so TTS pronounces '1kg' as '1 K G', etc."""
+    s = str(text or "").strip()
+    is_kn = language == "kn" or bool(re.search(r"[\u0C80-\u0CFF]", s))
+    rupee_word = "ರೂಪಾಯಿ " if is_kn else "rupees "
+    s = re.sub(r"₹\s*([0-9][0-9,]*(?:\.[0-9]+)?)", lambda m: f"{m.group(1).replace(',', '')} {rupee_word}", s)
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*kg\b", r"\1 K G", s, flags=re.IGNORECASE)
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*ml\b", r"\1 M L", s, flags=re.IGNORECASE)
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*g\b", r"\1 grams", s, flags=re.IGNORECASE)
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*pcs\b", r"\1 pieces", s, flags=re.IGNORECASE)
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*l\b", r"\1 liters", s, flags=re.IGNORECASE)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def _pcm_to_wav(pcm_bytes: bytes, sample_rate: int = 24000, channels: int = 1, bits_per_sample: int = 16) -> bytes:
+    """Wrap raw 16-bit PCM bytes into a standard RIFF WAV container."""
+    byte_rate = sample_rate * channels * bits_per_sample // 8
+    block_align = channels * bits_per_sample // 8
+    data_size = len(pcm_bytes)
+    header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF",
+        36 + data_size,
+        b"WAVE",
+        b"fmt ",
+        16,
+        1,
+        channels,
+        sample_rate,
+        byte_rate,
+        block_align,
+        bits_per_sample,
+        b"data",
+        data_size,
+    )
+    return header + pcm_bytes
+
+
+@app.post("/tts")
+def generate_tts_audio(
+    payload: TTSRequest,
+    user_id: str = Depends(get_current_user),
+) -> Response:
+    """Synthesize calm female Meditation-Guide voice audio via Gemini TTS (Leda / Aoede)."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key or api_key == "your_google_gemini_api_key_here":
+        raise HTTPException(status_code=503, detail="GEMINI_API_KEY not configured for TTS.")
+
+    clean_text = normalize_speech_text(payload.text, payload.language)
+    style_prefix = (
+        "Read calmly and warmly in a gentle meditation guide female voice: "
+        if payload.language != "kn"
+        else "Read calmly and clearly in natural Kannada using a gentle female guide voice: "
+    )
+
+    last_err: Exception | None = None
+    for v_name in (payload.voice_name or "Leda", "Aoede"):
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key={api_key}"
+            body = {
+                "contents": [{"parts": [{"text": f"{style_prefix}{clean_text[:1800]}"}]}],
+                "generationConfig": {
+                    "responseModalities": ["AUDIO"],
+                    "speechConfig": {
+                        "voiceConfig": {
+                            "prebuiltVoiceConfig": {"voiceName": v_name}
+                        }
+                    },
+                },
+            }
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(body).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            inline = data["candidates"][0]["content"]["parts"][0]["inlineData"]
+            raw_bytes = base64.b64decode(inline["data"])
+            mime = str(inline.get("mimeType") or "").lower()
+            if "wav" in mime:
+                wav_bytes = raw_bytes
+            else:
+                rate_match = re.search(r"rate=(\d+)", mime)
+                sr = int(rate_match.group(1)) if rate_match else 24000
+                wav_bytes = _pcm_to_wav(raw_bytes, sample_rate=sr)
+            return Response(content=wav_bytes, media_type="audio/wav")
+        except Exception as exc:
+            last_err = exc
+
+    raise HTTPException(status_code=503, detail=f"Gemini TTS unavailable: {last_err}")
+
+
+@app.post("/explain-card")
+def explain_analytics_card(
+    payload: ExplainCardRequest,
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Use AI + real card data to explain Sales Overview, Top Selling, or Slow-Moving cards in EN or KN."""
+    safe_name = sanitize_filename(payload.filename)
+    file_path, cache_key = resolve_user_file_path(safe_name, user_id)
+    df, _, _, active_sheet = get_cached_sheet_dataframe_and_summary(
+        cache_key, file_path, requested_sheet=payload.sheet_name
+    )
+
+    num_cols = [str(c) for c in df.select_dtypes(include="number").columns.tolist()]
+    cat_cols = [str(c) for c in df.select_dtypes(include=["object", "category", "string"]).columns.tolist()]
+    active_metric = payload.metric if (payload.metric and payload.metric in num_cols) else (
+        next((c for c in num_cols if any(k in c.lower() for k in ("total", "sale", "amount", "rev", "profit", "price", "qty"))), num_cols[0] if num_cols else None)
+    )
+    active_category = next((c for c in cat_cols if any(k in c.lower() for k in ("item", "product", "name", "category", "shop"))), cat_cols[0] if cat_cols else None)
+
+    card_facts: dict[str, Any] = {
+        "sheet": active_sheet,
+        "metric": active_metric or "Value",
+        "rows": int(df.shape[0]),
+    }
+    if active_metric:
+        s = pd.to_numeric(df[active_metric], errors="coerce").dropna()
+        card_facts["sum"] = round(float(s.sum()), 2) if not s.empty else 0.0
+        card_facts["avg"] = round(float(s.mean()), 2) if not s.empty else 0.0
+        card_facts["max"] = round(float(s.max()), 2) if not s.empty else 0.0
+        card_facts["min"] = round(float(s.min()), 2) if not s.empty else 0.0
+        if active_category:
+            grouped = df.groupby(active_category, dropna=True)[active_metric].sum().sort_values(ascending=False)
+            denom = float(s.sum()) if float(s.sum()) > 0 else float(grouped.sum())
+            if payload.card_type == "top_items":
+                card_facts["top_items"] = [
+                    {"item": str(k), "value": round(float(v), 2), "share_pct": round((float(v) / denom) * 100, 1) if denom > 0 else 0}
+                    for k, v in grouped.head(5).items()
+                ]
+            elif payload.card_type == "breakdown":
+                low_grouped = grouped.sort_values(ascending=True).head(5)
+                card_facts["slow_moving_items"] = [
+                    {"item": str(k), "value": round(float(v), 2), "share_pct": round((float(v) / denom) * 100, 1) if denom > 0 else 0}
+                    for k, v in low_grouped.items()
+                ]
+            else:
+                card_facts["top_item"] = str(grouped.index[0]) if len(grouped) > 0 else "-"
+
+    detected_lang = "kn" if payload.language == "kn" else "en"
+    lang_rule = (
+        "Answer ONLY in simple, natural Kannada (ಕನ್ನಡ) in 2-3 short sentences."
+        if detected_lang == "kn"
+        else "Answer in clear, warm English in 2-3 short sentences."
+    )
+
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    explanation = ""
+    if api_key and api_key != "your_google_gemini_api_key_here":
+        genai.configure(api_key=api_key, transport="rest")
+        prompt = (
+            f"You are SheetMind-AI speaking to a Karnataka shopkeeper.\n"
+            f"Explain the '{payload.card_type}' analytics card using ONLY these real numbers:\n"
+            f"{json.dumps(card_facts, ensure_ascii=False)}\n"
+            f"{lang_rule} Mention the key numbers, item names, and give 1 practical shopkeeper tip.\n"
+            f'Return ONLY JSON: {{"explanation": "..."}}'
+        )
+        for model_name in ("gemini-2.5-flash", "gemini-3.1-flash-lite"):
+            try:
+                model = genai.GenerativeModel(
+                    model_name,
+                    generation_config={"response_mime_type": "application/json"},
+                )
+                resp = model.generate_content(prompt, request_options={"timeout": 15})
+                parsed = parse_gemini_json(resp.text)
+                explanation = str(parsed.get("explanation") or "").strip()
+                if explanation:
+                    break
+            except Exception:
+                continue
+
+    if not explanation:
+        # Deterministic data-driven fallback if Gemini is busy
+        if payload.card_type == "breakdown" and card_facts.get("slow_moving_items"):
+            low1 = card_facts["slow_moving_items"][0]
+            explanation = (
+                f"ಕಡಿಮೆ ಮಾರಾಟವಾದ ವಸ್ತುಗಳಲ್ಲಿ {low1['item']} ಮೊದಲ ಸ್ಥಾನದಲ್ಲಿದೆ ({low1['value']}). ಇದನ್ನು ಇತರ ವಸ್ತುಗಳೊಂದಿಗೆ ಕಾಂಬೊ ಆಫರ್ ನೀಡಿ."
+                if detected_lang == "kn"
+                else f"In slow-moving items, {low1['item']} has the lowest {card_facts['metric']} at {low1['value']}. Consider bundling it or adjusting reorder stock."
+            )
+        elif payload.card_type == "top_items" and card_facts.get("top_items"):
+            top1 = card_facts["top_items"][0]
+            explanation = (
+                f"ಹೆಚ್ಚು ಮಾರಾಟವಾದ ವಸ್ತುಗಳಲ್ಲಿ {top1['item']} ಅಗ್ರಸ್ಥಾನದಲ್ಲಿದೆ ({top1['share_pct']}% ಪಾಲು). ಇದರ ಸ್ಟಾಕ್ ಸದಾ ಲಭ್ಯವಿರಲಿ."
+                if detected_lang == "kn"
+                else f"In top selling items, {top1['item']} leads with {top1['share_pct']}% share ({top1['value']}). Keep this item well stocked."
+            )
+        else:
+            explanation = (
+                f"ಒಟ್ಟು {card_facts['metric']} {card_facts.get('sum', 0)} ಆಗಿದೆ ಮತ್ತು ಸರಾಸರಿ {card_facts.get('avg', 0)} ಇದೆ."
+                if detected_lang == "kn"
+                else f"Total {card_facts['metric']} is {card_facts.get('sum', 0)} with an average of {card_facts.get('avg', 0)} per record."
+            )
+
+    return {"explanation": explanation, "language": detected_lang}
 
 
 @app.get("/download/{filename}")

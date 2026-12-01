@@ -8,7 +8,7 @@ export default function LiveVoiceModal({ open, onClose, onExchange }) {
   const { activeFile, activeSheetName, askAI, lang, showToast, t } = useApp();
   const { accessToken } = useAuth();
 
-  const [voiceLang, setVoiceLang] = useState("kn");
+  const [voiceLang, setVoiceLang] = useState(lang === "kn" ? "kn" : "en");
   const [phase, setPhase] = useState("paused"); // listening | thinking | speaking | paused
   const [liveTranscript, setLiveTranscript] = useState("");
   const [lastAnswer, setLastAnswer] = useState("");
@@ -111,7 +111,7 @@ export default function LiveVoiceModal({ open, onClose, onExchange }) {
         }
         setPhase("thinking");
         try {
-          const res = await askAI(spoken, activeFile.filename, activeSheetName);
+          const res = await askAI(spoken, activeFile.filename, activeSheetName, voiceLangRef.current);
           setLastAnswer(res.answer);
           if (onExchange) onExchange(spoken, res);
           if (!openRef.current) return;
@@ -224,7 +224,7 @@ export default function LiveVoiceModal({ open, onClose, onExchange }) {
 
   useEffect(() => {
     if (open) {
-      setVoiceLang("kn");
+      setVoiceLang(lang === "kn" ? "kn" : "en");
       setLastAnswer("");
       setLiveTranscript("");
       const timer = setTimeout(() => startListening(), 250);
@@ -273,14 +273,22 @@ export default function LiveVoiceModal({ open, onClose, onExchange }) {
           <div className="ml-2 inline-flex bg-[#FFF8E7] p-0.5 rounded-full border border-amber-200 text-[11px] font-bold">
             <button
               type="button"
-              onClick={() => setVoiceLang("en")}
+              onClick={() => {
+                setVoiceLang("en");
+                voiceLangRef.current = "en";
+                if (phase === "listening") startListening();
+              }}
               className={`px-2.5 py-0.5 rounded-full ${voiceLang === "en" ? "bg-[#0E5A3E] text-white" : "text-slate-600"}`}
             >
               EN
             </button>
             <button
               type="button"
-              onClick={() => setVoiceLang("kn")}
+              onClick={() => {
+                setVoiceLang("kn");
+                voiceLangRef.current = "kn";
+                if (phase === "listening") startListening();
+              }}
               className={`px-2.5 py-0.5 rounded-full ${voiceLang === "kn" ? "bg-[#0E5A3E] text-white" : "text-slate-600"}`}
             >
               ಕನ್ನಡ

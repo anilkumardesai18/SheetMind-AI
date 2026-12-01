@@ -33,6 +33,11 @@ class TestSheetMindAPI(unittest.TestCase):
         self.assertEqual(self.client.get("/files/sample-id/details").status_code, 401)
         self.assertEqual(self.client.get("/files/sample-id/report.pdf").status_code, 401)
         self.assertEqual(self.client.post("/sample-sheet").status_code, 401)
+        self.assertEqual(self.client.post("/tts", json={"text": "hello"}).status_code, 401)
+        self.assertEqual(
+            self.client.post("/explain-card", json={"card_type": "sales", "filename": "x.xlsx"}).status_code,
+            401,
+        )
         self.assertEqual(
             self.client.post("/ask", json={"question": "Total sales?", "filename": "x.xlsx"}).status_code,
             401,
@@ -117,6 +122,10 @@ class TestSheetMindAPI(unittest.TestCase):
             # Summary row "Total Sales" must be excluded so total Line Total is 635.75, not 1271.5
             self.assertEqual(len(sales_df), 2)
             self.assertAlmostEqual(float(sales_df["Line Total"].sum()), 635.75, places=2)
+
+    def test_speech_unit_normalization(self) -> None:
+        self.assertEqual(main.normalize_speech_text("Sugar 1kg costs ₹46", "en"), "Sugar 1 K G costs 46 rupees")
+        self.assertEqual(main.normalize_speech_text("Milk 500ml & Dal 500g", "en"), "Milk 500 M L & Dal 500 grams")
 
 
 if __name__ == "__main__":
