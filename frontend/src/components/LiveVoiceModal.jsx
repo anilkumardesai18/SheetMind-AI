@@ -175,18 +175,21 @@ export default function LiveVoiceModal({ open, onClose, onExchange }) {
           }
           setPhase("thinking");
           try {
-            const blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
+            const rawMime = (mr.mimeType || "audio/webm").split(";")[0].trim();
+            const isMp4 = rawMime.includes("mp4");
+            const blob = new Blob(chunks, { type: rawMime || "audio/webm" });
             const fd = new FormData();
-            fd.append("audio", blob, "voice.webm");
+            fd.append("audio", blob, isMp4 ? "voice.mp4" : "voice.webm");
             fd.append("filename", activeFile.filename);
             fd.append("language", voiceLangRef.current);
+            if (activeSheetName) fd.append("sheet_name", activeSheetName);
             const res = await fetch(`${API_URL}/voice-ask`, {
               method: "POST",
               headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
               body: fd,
             });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.detail || "Voice ask failed");
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.detail || `Server error (${res.status})`);
             setLiveTranscript(data.transcript || "");
             setLastAnswer(data.answer || "");
             if (onExchange) onExchange(data.transcript, data);
@@ -201,7 +204,9 @@ export default function LiveVoiceModal({ open, onClose, onExchange }) {
               },
             });
           } catch (err) {
-            showToast(err.message || "Voice ask failed", true);
+            const msg = err.message || "Voice ask failed";
+            setLastAnswer(msg);
+            showToast(msg, true);
             if (openRef.current) setPhase("paused");
           }
         };

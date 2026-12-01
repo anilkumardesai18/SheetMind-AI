@@ -824,6 +824,7 @@ async def voice_ask(
     audio: UploadFile = File(...),
     filename: str = Form(...),
     language: str = Form("en"),
+    sheet_name: str | None = Form(default=None),
     user_id: str = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Transcribe an audio question (Kannada or English) and answer via /ask logic."""
@@ -835,13 +836,18 @@ async def voice_ask(
     if not audio_bytes:
         raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
 
-    mime_type = audio.content_type or "audio/webm"
+    raw_ct = (audio.content_type or "audio/webm").split(";")[0].strip().lower()
+    if not raw_ct or raw_ct == "application/octet-stream":
+        ext = Path(audio.filename or "").suffix.lower()
+        raw_ct = "audio/mp4" if ext in {".mp4", ".m4a"} else "audio/webm"
+    mime_type = raw_ct
+
     genai.configure(api_key=api_key, transport="rest")
     transcript = ""
     last_exc: Exception | None = None
     lang_hint = "Transcribe strictly in Kannada script (ಕನ್ನಡ)." if language == "kn" else "Transcribe in English (or Kannada script if spoken in Kannada)."
 
-    for model_name in ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"):
+    for model_name in ("gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-2.0-flash"):
         try:
             model = genai.GenerativeModel(
                 model_name,
@@ -862,9 +868,17 @@ async def voice_ask(
             last_exc = exc
 
     if not transcript:
-        raise HTTPException(status_code=502, detail=f"Voice transcription failed: {last_exc}")
+        raise HTTPException(status_code=502, detail=f"Voice transcription failed ({mime_type}): {last_exc}")
 
-    ask_res = ask_question(AskRequest(question=transcript, filename=filename), user_id=user_id)
+    ask_res = ask_question(
+        AskRequest(
+            question=transcript,
+            filename=filename,
+            language=language,
+            sheet_name=sheet_name or None,
+        ),
+        user_id=user_id,
+    )
     return {
         "transcript": transcript,
         "answer": ask_res["answer"],
