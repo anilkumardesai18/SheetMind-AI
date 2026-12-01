@@ -1091,6 +1091,7 @@ def download_pdf_report(
         active_metric=details.get("active_metric"),
         numeric_totals=details.get("numeric_totals") or {},
         top_items=details.get("top_items") or [],
+        low_items=details.get("low_items") or [],
     )
     pdf_name = f"{Path(safe_name).stem}_report.pdf"
     return Response(

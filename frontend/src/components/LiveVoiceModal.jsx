@@ -8,7 +8,7 @@ export default function LiveVoiceModal({ open, onClose, onExchange }) {
   const { activeFile, activeSheetName, askAI, lang, showToast, t } = useApp();
   const { accessToken } = useAuth();
 
-  const [voiceLang, setVoiceLang] = useState(lang === "kn" ? "kn" : "en");
+  const [voiceLang, setVoiceLang] = useState("kn");
   const [phase, setPhase] = useState("paused"); // listening | thinking | speaking | paused
   const [liveTranscript, setLiveTranscript] = useState("");
   const [lastAnswer, setLastAnswer] = useState("");
@@ -224,7 +224,7 @@ export default function LiveVoiceModal({ open, onClose, onExchange }) {
 
   useEffect(() => {
     if (open) {
-      setVoiceLang(lang === "kn" ? "kn" : "en");
+      setVoiceLang("kn");
       setLastAnswer("");
       setLiveTranscript("");
       const timer = setTimeout(() => startListening(), 250);

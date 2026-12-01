@@ -54,7 +54,7 @@ export default function Login() {
             <img
               src="/assets/shopkeeper.png"
               alt="Shopkeeper"
-              className="w-full h-full object-contain mix-blend-multiply"
+              className="w-full h-full object-contain mix-blend-multiply dark:mix-blend-normal rounded-2xl"
             />
           </div>
           <div className="space-y-2 mt-4">

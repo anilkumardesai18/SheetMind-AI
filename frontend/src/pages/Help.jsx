@@ -105,7 +105,7 @@ export default function Help() {
           },
           {
             q: "ನನ್ನ ಫೈಲ್‌ಗಳು ಸುರಕ್ಷಿತವಾಗಿವೆಯೇ?",
-            a: "ಹೌದು. ನಿಮ್ಮ ಎಲ್ಲಾ ಫೈಲ್‌ಗಳು ನಿಮ್ಮ ಖಾತೆಗೆ ಮಾತ್ರ ಸೀಮಿತವಾಗಿರುತ್ತವೆ (Supabase Auth + RLS) ಮತ್ತು ಸೈನ್ಡ್ URL ಮೂಲಕ ಸುರಕ್ಷಿತವಾಗಿ ಸಂಗ್ರಹಿಸಲ್ಪಡುತ್ತವೆ.",
+            a: "ಹೌದು. ನಿಮ್ಮ ಎಲ್ಲಾ ಫೈಲ್‌ಗಳು ಮತ್ತು ವರದಿಗಳು ನಿಮ್ಮ ಖಾತೆಗೆ ಮಾತ್ರ ಸೀಮಿತವಾಗಿರುತ್ತವೆ ಮತ್ತು ಸುರಕ್ಷಿತವಾಗಿ ಸಂಗ್ರಹಿಸಲ್ಪಡುತ್ತವೆ.",
           },
           {
             q: "ಹಳೆಯ ಬಿಲ್ ಶೀಟ್‌ಗೆ ಹೊಸ ಬಿಲ್ ಸೇರಿಸುವುದು ಹೇಗೆ?",
@@ -119,7 +119,7 @@ export default function Help() {
           },
           {
             q: "Are my shop spreadsheets and bills private?",
-            a: "Yes. Every upload and chat record is isolated to your verified Supabase account (RLS + JWT auth), and Storage files use time-limited signed URLs.",
+            a: "Yes. Every uploaded file and report is isolated to your verified account and protected with secure encrypted access.",
           },
           {
             q: "How do I add today's bill into my monthly Excel sheet?",

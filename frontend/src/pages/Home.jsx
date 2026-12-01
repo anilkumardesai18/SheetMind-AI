@@ -90,7 +90,7 @@ export default function Home() {
     showToast(`Uploading ${file.name}...`);
     try {
       const data = await uploadFile(file);
-      showToast("Saved to Supabase");
+      showToast("File saved successfully!");
       navigate(`/insights?file=${encodeURIComponent(data.file_id || data.filename)}`);
     } catch (err) {
       const msg = err.message || "Unknown error";
@@ -168,8 +168,8 @@ export default function Home() {
           className="sm-card-reveal sm-hover-lift lg:col-span-4 kirana-bg card-20 border border-amber-200/90 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm overflow-hidden"
           style={{ animationDelay: "180ms" }}
         >
-          <div className="w-40 h-[180px] sm:w-32 sm:h-48 shrink-0 flex items-end justify-center mx-auto sm:mx-0">
-            <img src="/assets/shopkeeper.png" alt="Shopkeeper" className="w-full h-full object-contain rounded-xl mix-blend-multiply" />
+          <div className="w-40 h-[180px] sm:w-32 sm:h-48 shrink-0 flex items-end justify-center mx-auto sm:mx-0 rounded-2xl bg-[#FFF8E7] p-1 border border-amber-200/80 shadow-sm">
+            <img src="/assets/shopkeeper.png" alt="Shopkeeper" className="w-full h-full object-contain rounded-xl mix-blend-multiply dark:mix-blend-normal" />
           </div>
           <div className="flex-1 text-center sm:text-left">
             <p className="text-base sm:text-lg font-extrabold italic text-[#0B3D2E] leading-snug">{t("hero_quote")}</p>
@@ -266,12 +266,12 @@ export default function Home() {
           </div>
           <div className="flex justify-end mt-3">
             <svg className="w-24 h-12" viewBox="0 0 120 60" fill="none">
-              <rect x="10" y="42" width="12" height="16" rx="2" fill="#2E7D32" opacity="0.5" className="sm-bar-grow" style={{ animationDelay: "460ms" }} />
-              <rect x="28" y="34" width="12" height="24" rx="2" fill="#2E7D32" opacity="0.65" className="sm-bar-grow" style={{ animationDelay: "500ms" }} />
-              <rect x="46" y="28" width="12" height="30" rx="2" fill="#1B5E20" opacity="0.75" className="sm-bar-grow" style={{ animationDelay: "540ms" }} />
-              <rect x="64" y="20" width="12" height="38" rx="2" fill="#0E5A3E" opacity="0.85" className="sm-bar-grow" style={{ animationDelay: "580ms" }} />
-              <rect x="82" y="10" width="12" height="48" rx="2" fill="#0B3D2E" className="sm-bar-grow" style={{ animationDelay: "620ms" }} />
-              <path d="M12 40 L48 24 L92 6" stroke="#0E5A3E" strokeWidth="2.5" strokeLinecap="round" />
+              <rect x="10" y="42" width="12" height="16" rx="2" fill="#34D399" opacity="0.6" className="sm-bar-grow" style={{ animationDelay: "460ms" }} />
+              <rect x="28" y="34" width="12" height="24" rx="2" fill="#34D399" opacity="0.75" className="sm-bar-grow" style={{ animationDelay: "500ms" }} />
+              <rect x="46" y="28" width="12" height="30" rx="2" fill="#10B981" opacity="0.85" className="sm-bar-grow" style={{ animationDelay: "540ms" }} />
+              <rect x="64" y="20" width="12" height="38" rx="2" fill="#10B981" className="sm-bar-grow" style={{ animationDelay: "580ms" }} />
+              <rect x="82" y="10" width="12" height="48" rx="2" fill="#059669" className="sm-bar-grow" style={{ animationDelay: "620ms" }} />
+              <path d="M12 40 L48 24 L92 6" stroke="#10B981" strokeWidth="2.5" strokeLinecap="round" />
             </svg>
           </div>
         </div>

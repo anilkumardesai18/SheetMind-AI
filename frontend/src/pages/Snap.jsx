@@ -423,7 +423,7 @@ export default function Snap() {
                   onClick={handleSave}
                   className="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-[#0E5A3E] hover:bg-[#0B3D2E] text-white shadow-sm transition"
                 >
-                  {saving ? "Saving to Supabase..." : "Save to Files"}
+                  {saving ? "Saving..." : "Save to Files"}
                 </button>
               </div>
             </div>

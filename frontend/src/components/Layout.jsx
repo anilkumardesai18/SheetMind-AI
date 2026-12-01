@@ -18,6 +18,7 @@ import { useAuth } from "../context/AuthContext";
 import LanguageToggle from "./LanguageToggle";
 import FloatingAI from "./FloatingAI";
 import WelcomeAssistantModal from "./WelcomeAssistantModal";
+import BrandLogo from "./BrandLogo";
 
 let hasPlayedShellIntro = false;
 
@@ -121,9 +122,7 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
       >
         <div>
           <Link to="/" className="px-5 py-5 flex items-center gap-3 border-b border-white/10">
-            <div className="w-10 h-10 rounded-xl bg-[#0E5A3E] border border-emerald-400/30 flex items-center justify-center shrink-0 shadow-sm text-emerald-300">
-              <FileSpreadsheet size={22} />
-            </div>
+            <BrandLogo size={42} className="shrink-0 shadow-md" />
             <div>
               <h1 className="text-lg font-bold tracking-tight leading-tight text-white">SheetMind-AI</h1>
               <p className="text-[11px] text-emerald-200/80">{t("brand_subtitle")}</p>
@@ -218,7 +217,7 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
                   dbConnected ? "bg-amber-400 text-[#0B3D2E]" : "bg-rose-400 text-white"
                 }`}
               >
-                {dbConnected ? "DB Connected" : "DB Offline"}
+                {dbConnected ? "Cloud Active" : "Offline"}
               </span>
             </div>
           </div>

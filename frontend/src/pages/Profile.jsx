@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { LogOut, Pencil, Save, X } from "lucide-react";
+import { Camera, LogOut, Pencil, Save, X } from "lucide-react";
 import Layout from "../components/Layout";
 import { useApp } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
@@ -21,6 +21,7 @@ export default function Profile() {
   const [addressInput, setAddressInput] = useState(meta.address || "");
   const [saving, setSaving] = useState(false);
   const [notifOn, setNotifOn] = useState(true);
+  const [avatarPopup, setAvatarPopup] = useState(false);
 
   useEffect(() => {
     setShopInput(meta.shop_name || "");
@@ -69,11 +70,21 @@ export default function Profile() {
     <Layout titleKey="profile_title" subText={address || emptyAddressText}>
       <section className="bg-white card-20 border border-amber-200/80 shadow-sm p-5 flex flex-col sm:flex-row items-center justify-between gap-4 max-w-[900px]">
         <div className="flex flex-col sm:flex-row items-center gap-4">
-          <img
-            src="/assets/shopkeeper.png"
-            alt={meta.owner_name || "Shopkeeper"}
-            className="w-20 h-20 rounded-full object-cover object-top border-2 border-[#0E5A3E] bg-[#FFF8E7]"
-          />
+          <div className="relative shrink-0">
+            <img
+              src="/assets/shopkeeper.png"
+              alt={meta.owner_name || "Shopkeeper"}
+              className="w-20 h-20 rounded-full object-cover object-top border-2 border-[#0E5A3E] bg-[#FFF8E7]"
+            />
+            <button
+              type="button"
+              onClick={() => setAvatarPopup(true)}
+              title={lang === "kn" ? "ಪ್ರೊಫೈಲ್ ಫೋಟೋ ಅಪ್‌ಲೋಡ್" : "Upload profile photo"}
+              className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-[#0E5A3E] hover:bg-[#0B3D2E] text-white border-2 border-white flex items-center justify-center shadow transition"
+            >
+              <Camera size={13} />
+            </button>
+          </div>
           <div className="text-center sm:text-left">
             <h3 className="text-lg font-bold text-[#0B3D2E]">
               {meta.owner_name || "Shopkeeper"} — <span>{meta.shop_name || t("user_role")}</span>
@@ -279,7 +290,11 @@ export default function Profile() {
         <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
           <div>
             <p className="text-sm font-bold text-[#0B3D2E]">{t("database_label")}</p>
-            <p className="text-xs text-slate-500">Supabase PostgreSQL &amp; Storage (sheetmind-files)</p>
+            <p className="text-xs text-slate-500">
+              {lang === "kn"
+                ? "ನಿಮ್ಮ ಅಂಗಡಿ ಫೈಲ್‌ಗಳು ಮತ್ತು ವರದಿಗಳ ಸ್ವಯಂಚಾಲಿತ ಬ್ಯಾಕಪ್"
+                : "Automatic cloud backup for your shop files & reports"}
+            </p>
           </div>
           <span
             className={`px-3 py-1 rounded-full text-xs font-semibold border ${
@@ -288,7 +303,7 @@ export default function Profile() {
                 : "bg-rose-50 text-rose-700 border-rose-200"
             }`}
           >
-            {dbConnected ? "DB Connected" : "DB Offline"}
+            {dbConnected ? (lang === "kn" ? "ಸಕ್ರಿಯ" : "Active") : (lang === "kn" ? "ಆಫ್‌ಲೈನ್" : "Offline")}
           </span>
         </div>
 
@@ -306,6 +321,31 @@ export default function Profile() {
           </button>
         </div>
       </section>
+
+      {avatarPopup ? (
+        <div className="fixed inset-0 bg-slate-900/50 z-[1050] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-amber-200 max-w-sm w-full p-5 shadow-2xl space-y-3 text-center">
+            <div className="w-11 h-11 rounded-full bg-amber-100 text-[#0B3D2E] flex items-center justify-center mx-auto">
+              <Camera size={20} />
+            </div>
+            <h4 className="text-base font-bold text-[#0B3D2E]">
+              {lang === "kn" ? "ಅಭಿವೃದ್ಧಿ ಹಂತದಲ್ಲಿದೆ" : "Under Development"}
+            </h4>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              {lang === "kn"
+                ? "ಸರ್ವರ್‌ನಲ್ಲಿ ಸಂಗ್ರಹಣೆ (Storage) ಕಡಿಮೆ ಇರುವುದರಿಂದ ಪ್ರೊಫೈಲ್ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಸೌಲಭ್ಯವು ಸದ್ಯಕ್ಕೆ ಅಭಿವೃದ್ಧಿ ಹಂತದಲ್ಲಿದೆ."
+                : "Profile icon upload is currently under development due to low storage capacity on the server side. Thank you for your patience!"}
+            </p>
+            <button
+              type="button"
+              onClick={() => setAvatarPopup(false)}
+              className="w-full py-2.5 rounded-xl text-xs font-bold bg-[#0E5A3E] hover:bg-[#0B3D2E] text-white transition"
+            >
+              {lang === "kn" ? "ಸರಿ" : "OK, Got it"}
+            </button>
+          </div>
+        </div>
+      ) : null}
     </Layout>
   );
 }

@@ -50,7 +50,7 @@ export default function Files() {
     showToast(`Uploading ${file.name}...`);
     try {
       const res = await uploadFile(file);
-      showToast(`Uploaded: ${res.filename} - Saved to Supabase`);
+      showToast(`Uploaded: ${res.filename}`);
     } catch (err) {
       const msg = err.message || "Unknown error";
       showToast(msg.startsWith("Upload failed") ? msg : `Upload failed: ${msg}`, true);
@@ -117,7 +117,7 @@ export default function Files() {
         </div>
 
         {loading && files.length === 0 ? (
-          <p className="text-xs text-slate-400 py-8 text-center">Loading files from Supabase...</p>
+          <p className="text-xs text-slate-400 py-8 text-center">Loading your files...</p>
         ) : filtered.length === 0 ? (
           <div className="py-12 text-center bg-[#FFFDF7] rounded-2xl border border-dashed border-amber-300 space-y-3">
             <p className="text-sm font-semibold text-[#0B3D2E]">{t("no_files_empty")}</p>
