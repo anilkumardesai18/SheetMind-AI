@@ -84,6 +84,10 @@ def _extract_tables_from_grid(raw_df: pd.DataFrame, base_name: str) -> list[tupl
     if raw_df.empty:
         return []
 
+    raw_df = raw_df.dropna(how="all").dropna(axis=1, how="all").iloc[:5000, :50]
+    if raw_df.empty:
+        return []
+
     rows = raw_df.values.tolist()
     n_rows = len(rows)
     header_indices: list[int] = []
@@ -169,13 +173,13 @@ def _extract_tables_from_grid(raw_df: pd.DataFrame, base_name: str) -> list[tupl
         if not data_rows:
             continue
 
-        df = pd.DataFrame(data_rows, columns=headers)
+        df = pd.DataFrame(data_rows, columns=headers).copy()
         # Auto-convert numeric-looking columns
         for col in df.columns:
             converted = pd.to_numeric(df[col], errors="coerce")
             non_null_orig = df[col].dropna().shape[0]
             if non_null_orig > 0 and converted.notna().sum() >= non_null_orig * 0.7:
-                df[col] = converted
+                df.loc[:, col] = converted
 
         tables.append((section_name, df))
 
@@ -211,7 +215,7 @@ def parse_workbook_sheets(file_path: Path) -> dict[str, pd.DataFrame]:
     if ext in {".xlsx", ".xls"}:
         xl = pd.ExcelFile(file_path, engine="openpyxl")
         for sname in xl.sheet_names:
-            raw_df = pd.read_excel(xl, sheet_name=sname, header=None)
+            raw_df = pd.read_excel(xl, sheet_name=sname, header=None, nrows=5000)
             tables = _extract_tables_from_grid(raw_df, str(sname))
             for tname, df in tables:
                 unique = tname

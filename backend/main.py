@@ -221,6 +221,10 @@ def get_cached_sheet_dataframe_and_summary(
 ) -> tuple[pd.DataFrame, dict[str, Any], list[str], str]:
     """Return DataFrame, summary, all sheet names, and active sheet name for a workbook."""
     if cache_key not in SHEETS_CACHE:
+        if len(SHEETS_CACHE) >= 3:
+            SHEETS_CACHE.clear()
+            DATAFRAME_CACHE.clear()
+            SUMMARY_CACHE.clear()
         SHEETS_CACHE[cache_key] = parse_workbook_sheets(file_path)
     sheets_map = SHEETS_CACHE[cache_key]
     sheet_names = list(sheets_map.keys())
