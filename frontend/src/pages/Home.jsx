@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Camera, Check, FileSpreadsheet, FileText, Folder, Sparkles, UploadCloud } from "lucide-react";
 import { Line, LineChart, ResponsiveContainer } from "recharts";
 import Layout from "../components/Layout";
+import GroceryBackground from "../components/GroceryBackground";
 import { useApp } from "../context/AppContext";
 import { useFiles } from "../hooks/useFiles";
 
@@ -115,8 +116,10 @@ export default function Home() {
 
   return (
     <Layout titleKey="welcome_title" subKey="welcome_sub">
+      <GroceryBackground />
+      <div className="relative z-10 space-y-5">
       {/* Top File Selector Bar */}
-      <section className="bg-white card-20 border border-amber-200/80 shadow-sm p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <section className="bg-white/75 dark:bg-[#1A2E22]/80 backdrop-blur-xl backdrop-saturate-150 card-20 border border-white/60 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.08)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center text-[#0E5A3E] shrink-0">
             <FileSpreadsheet size={18} />
@@ -165,7 +168,7 @@ export default function Home() {
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         {/* Left: Shopkeeper Image Card */}
         <div
-          className="sm-card-reveal sm-hover-lift lg:col-span-4 kirana-bg card-20 border border-amber-200/90 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm overflow-hidden"
+          className="sm-card-reveal sm-hover-lift lg:col-span-4 bg-[#FAF0D7]/75 dark:bg-[#1A2E22]/80 backdrop-blur-xl backdrop-saturate-150 card-20 border border-white/60 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.08)] p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4 overflow-hidden"
           style={{ animationDelay: "180ms" }}
         >
           <div className="w-40 h-[180px] sm:w-32 sm:h-48 shrink-0 flex items-end justify-center mx-auto sm:mx-0 rounded-2xl bg-[#FFF8E7] p-1 border border-amber-200/80 shadow-sm">
@@ -180,7 +183,7 @@ export default function Home() {
 
         {/* Middle: Upload / Snap a Bill Card */}
         <div
-          className="sm-card-reveal sm-hover-lift lg:col-span-5 bg-white card-20 border border-amber-200/80 shadow-sm p-4 sm:p-5 flex flex-col justify-between"
+          className="sm-card-reveal sm-hover-lift lg:col-span-5 bg-white/75 dark:bg-[#1A2E22]/80 backdrop-blur-xl backdrop-saturate-150 card-20 border border-white/60 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.08)] p-4 sm:p-5 flex flex-col justify-between"
           style={{ animationDelay: "260ms" }}
         >
           <div className="flex items-center justify-center gap-2 bg-[#FFF8E7] p-1 rounded-xl border border-amber-200/70 mb-3">
@@ -244,7 +247,7 @@ export default function Home() {
 
         {/* Right: Get Insights Like Card */}
         <div
-          className="sm-card-reveal sm-hover-lift lg:col-span-3 bg-[#E9F4EA] card-20 border border-emerald-200/80 shadow-sm p-4 sm:p-5 flex flex-col justify-between"
+          className="sm-card-reveal sm-hover-lift lg:col-span-3 bg-[#E9F4EA]/75 dark:bg-[#1A2E22]/80 backdrop-blur-xl backdrop-saturate-150 card-20 border border-white/60 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.08)] p-4 sm:p-5 flex flex-col justify-between"
           style={{ animationDelay: "340ms" }}
         >
           <div>
@@ -279,7 +282,7 @@ export default function Home() {
 
       {/* BOTTOM STATS / EMPTY STATE */}
       {!hasInsights ? (
-        <section className="bg-white card-20 border border-dashed border-amber-300 p-8 sm:p-12 text-center space-y-3.5 shadow-sm">
+        <section className="bg-white/75 dark:bg-[#1A2E22]/80 backdrop-blur-xl backdrop-saturate-150 card-20 border border-dashed border-amber-300/80 dark:border-white/15 p-8 sm:p-12 text-center space-y-3.5 shadow-[0_8px_30px_rgba(0,0,0,0.08)]">
           <div className="w-12 h-12 rounded-2xl bg-[#E9F4EA] text-[#0E5A3E] flex items-center justify-center mx-auto">
             <UploadCloud size={24} />
           </div>
@@ -322,7 +325,7 @@ export default function Home() {
             onClick={() => goToInsights("sales")}
             role="button"
             tabIndex={0}
-            className="sm-card-reveal sm-hover-lift cursor-pointer bg-white card-20 border border-amber-200/80 hover:border-[#0E5A3E] shadow-sm p-5 flex flex-col justify-between transition"
+            className="sm-card-reveal sm-hover-lift cursor-pointer bg-white/75 dark:bg-[#1A2E22]/80 backdrop-blur-xl backdrop-saturate-150 card-20 border border-white/60 dark:border-white/10 hover:border-[#0E5A3E] shadow-[0_8px_30px_rgba(0,0,0,0.08)] p-5 flex flex-col justify-between transition"
             style={{ animationDelay: "480ms" }}
           >
             <div className="flex items-center justify-between mb-2">
@@ -361,7 +364,7 @@ export default function Home() {
             onClick={() => goToInsights("top_items")}
             role="button"
             tabIndex={0}
-            className="sm-card-reveal sm-hover-lift cursor-pointer bg-white card-20 border border-amber-200/80 hover:border-[#0E5A3E] shadow-sm p-5 flex flex-col justify-between transition"
+            className="sm-card-reveal sm-hover-lift cursor-pointer bg-white/75 dark:bg-[#1A2E22]/80 backdrop-blur-xl backdrop-saturate-150 card-20 border border-white/60 dark:border-white/10 hover:border-[#0E5A3E] shadow-[0_8px_30px_rgba(0,0,0,0.08)] p-5 flex flex-col justify-between transition"
             style={{ animationDelay: "560ms" }}
           >
             <h4 className="text-sm font-bold text-[#152920] mb-2">{t("top_selling_items")}</h4>
@@ -389,7 +392,7 @@ export default function Home() {
           </div>
 
           <div
-            className="sm-card-reveal sm-hover-lift unlock-bg card-20 border border-indigo-200/80 shadow-sm p-5 flex flex-col justify-between"
+            className="sm-card-reveal sm-hover-lift bg-[#F5F2FF]/75 dark:bg-[#1A2E22]/80 backdrop-blur-xl backdrop-saturate-150 card-20 border border-white/60 dark:border-white/10 shadow-[0_8px_30px_rgba(0,0,0,0.08)] p-5 flex flex-col justify-between"
             style={{ animationDelay: "640ms" }}
           >
             <div>
@@ -409,6 +412,7 @@ export default function Home() {
           </div>
         </section>
       )}
+      </div>
     </Layout>
   );
 }

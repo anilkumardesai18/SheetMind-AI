@@ -276,3 +276,26 @@ html.dark select {
     animation: smCloudFloat 2.8s ease-in-out infinite;
   }
 }
+
+@keyframes groceryFall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(var(--drift-x, 12px), 50vh, 0) rotate(180deg);
+  }
+  100% {
+    transform: translate3d(calc(var(--drift-x, 12px) * -0.5), 110vh, 0) rotate(360deg);
+  }
+}
+
+html.dark .grocery-item {
+  opacity: 0.15 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grocery-bg * {
+    animation: none !important;
+    display: none;
+  }
+}
