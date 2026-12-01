@@ -234,7 +234,7 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sm-header-down px-3 sm:px-7 pt-4 pb-2 flex items-center justify-between gap-2 sm:gap-3">
+        <header className="sm-header-down relative z-30 px-3 sm:px-7 pt-4 pb-2 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
             <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center text-[#0B3D2E] shadow-sm shrink-0">
               <Store size={20} />

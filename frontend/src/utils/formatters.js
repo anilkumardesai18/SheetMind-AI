@@ -108,26 +108,46 @@ function speakBrowserFallback(cleanText, targetLang, sessionId, onEnd, onError) 
     if (onError) onError("Voice playback is not supported in this browser.");
     return;
   }
+  let started = false;
+  let ended = false;
+  const finish = () => {
+    if (ended) return;
+    ended = true;
+    if (sessionId === _speechSessionId && onEnd) onEnd();
+  };
+
   const runSpeak = () => {
-    if (sessionId !== _speechSessionId) return;
+    if (started || sessionId !== _speechSessionId) return;
+    started = true;
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
     const utterance = new SpeechSynthesisUtterance(cleanText);
     utterance.lang = targetLang;
     const preferred = selectPreferredFemaleVoice(targetLang);
     if (preferred) utterance.voice = preferred;
     utterance.pitch = 1.04;
-    utterance.rate = 0.96;
+    utterance.rate = 0.98;
+    const watchdogMs = Math.min(Math.max(cleanText.length * 95, 5000), 30000);
+    const watchdog = setTimeout(finish, watchdogMs);
     utterance.onend = () => {
-      if (sessionId === _speechSessionId && onEnd) onEnd();
+      clearTimeout(watchdog);
+      finish();
     };
     utterance.onerror = () => {
-      if (sessionId === _speechSessionId && onEnd) onEnd();
+      clearTimeout(watchdog);
+      finish();
     };
     window.speechSynthesis.speak(utterance);
   };
 
   const voices = window.speechSynthesis.getVoices();
   if (!voices || voices.length === 0) {
+    const voiceWaitTimer = setTimeout(runSpeak, 300);
     window.speechSynthesis.onvoiceschanged = () => {
+      clearTimeout(voiceWaitTimer);
       window.speechSynthesis.onvoiceschanged = null;
       runSpeak();
     };
@@ -136,17 +156,17 @@ function speakBrowserFallback(cleanText, targetLang, sessionId, onEnd, onError) 
   }
 }
 
-export function speakText(text, { langHint, onEnd, onError } = {}) {
+export function speakText(text, { langHint, preferBrowser = false, onEnd, onError } = {}) {
   stopSpeaking();
   const sessionId = _speechSessionId;
   const hasKannada = /[\u0C80-\u0CFF]/.test(text);
   const targetLang = langHint || (hasKannada ? "kn-IN" : "en-IN");
   const cleanText = normalizeSpeechText(text, targetLang);
 
-  if (_ttsApiUrl && _ttsToken) {
+  if (!preferBrowser && _ttsApiUrl && _ttsToken) {
     const langCode = targetLang.toLowerCase().startsWith("kn") ? "kn" : "en";
     const controller = new AbortController();
-    const ttsTimer = setTimeout(() => controller.abort(), 4500);
+    const ttsTimer = setTimeout(() => controller.abort(), 3000);
     fetch(`${_ttsApiUrl}/tts`, {
       method: "POST",
       signal: controller.signal,

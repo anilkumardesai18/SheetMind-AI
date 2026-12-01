@@ -112,13 +112,16 @@ export default function LiveVoiceModal({ open, onClose, onExchange }) {
         setPhase("thinking");
         try {
           const res = await askAI(spoken, activeFile.filename, activeSheetName, voiceLangRef.current);
-          setLastAnswer(res.answer);
+          const answerText = (res?.answer || "").trim();
+          if (!answerText) throw new Error("Empty response from AI");
+          setLastAnswer(answerText);
           if (onExchange) onExchange(spoken, res);
           if (!openRef.current) return;
 
           setPhase("speaking");
-          speakText(res.answer, {
+          speakText(answerText, {
             langHint: res.language === "kn" ? "kn-IN" : "en-IN",
+            preferBrowser: true,
             onEnd: () => {
               if (openRef.current) {
                 startListening();
@@ -190,12 +193,15 @@ export default function LiveVoiceModal({ open, onClose, onExchange }) {
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok) throw new Error(data.detail || `Server error (${res.status})`);
+            const answerText = (data.answer || "").trim();
+            if (!answerText) throw new Error("Empty response from AI");
             setLiveTranscript(data.transcript || "");
-            setLastAnswer(data.answer || "");
+            setLastAnswer(answerText);
             if (onExchange) onExchange(data.transcript, data);
             setPhase("speaking");
-            speakText(data.answer, {
+            speakText(answerText, {
               langHint: data.language === "kn" ? "kn-IN" : "en-IN",
+              preferBrowser: true,
               onEnd: () => {
                 if (openRef.current) startListening();
               },
