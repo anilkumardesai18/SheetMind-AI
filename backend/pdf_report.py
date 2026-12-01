@@ -14,16 +14,25 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     CondPageBreak,
+    Image,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
     Table,
     TableStyle,
 )
+
+try:
+    from PIL import Image as PILImage, ImageDraw as PILImageDraw, ImageFont as PILImageFont, features as PILFeatures
+
+    _HAS_RAQM = bool(PILFeatures.check("raqm"))
+except Exception:
+    PILImage = None
+    PILImageDraw = None
+    PILImageFont = None
+    _HAS_RAQM = False
 
 
 EMERALD_DARK = colors.HexColor("#0B3D2E")
@@ -51,15 +60,7 @@ CHART_PALETTE = [
 ]
 
 _FONT_PATH = Path(__file__).resolve().parent / "fonts" / "NotoSansKannada.ttf"
-_KN_FONT_READY = False
-if _FONT_PATH.exists():
-    try:
-        pdfmetrics.registerFont(TTFont("NotoKn", str(_FONT_PATH)))
-        _KN_FONT_READY = True
-    except Exception:
-        _KN_FONT_READY = False
-
-_KANNADA_RUN_RE = re.compile(r"([\u0C80-\u0CFF]+)")
+_KANNADA_CHECK_RE = re.compile(r"[\u0C80-\u0CFF]")
 
 
 def is_currency_metric(metric_name: str | None) -> bool:
@@ -76,17 +77,6 @@ def _safe_text(val: Any, max_len: int = 42) -> str:
     s = s.replace("₹", "Rs. ").replace("—", "-").replace("→", "->").replace("Δ", "Delta ")
     ascii_s = s.encode("latin-1", "replace").decode("latin-1")
     return ascii_s[:max_len] + ("..." if len(ascii_s) > max_len else "")
-
-
-def _kn_markup(val: Any, max_len: int = 240) -> str:
-    """Escape text for ReportLab Paragraph and wrap Kannada Unicode runs in NotoKn font."""
-    s = str(val if val is not None else "").replace("₹", "Rs. ")
-    if len(s) > max_len:
-        s = s[:max_len] + "..."
-    escaped = escape(s)
-    if _KN_FONT_READY:
-        return _KANNADA_RUN_RE.sub(r'<font name="NotoKn">\1</font>', escaped)
-    return _safe_text(s, max_len=max_len)
 
 
 def _fmt_metric(val: float, is_currency: bool, decimals: int = 2) -> str:
@@ -116,6 +106,107 @@ def _find_col(cols: list[str], patterns: list[str], exclude: set[str] | None = N
     return None
 
 
+def _rl_color_to_rgba(c: colors.Color) -> tuple[int, int, int, int]:
+    return (
+        int(round(c.red * 255)),
+        int(round(c.green * 255)),
+        int(round(c.blue * 255)),
+        255,
+    )
+
+
+def _render_kannada_image(
+    text: str,
+    font_size_pt: float,
+    color: colors.Color,
+    max_width_pt: float,
+    line_spacing: float = 1.35,
+) -> Image | None:
+    """Render Unicode Kannada/mixed text with HarfBuzz/RAQM shaping into a crisp 3x DPI PNG flowable."""
+    if not (_HAS_RAQM and PILImage and PILImageDraw and PILImageFont and _FONT_PATH.exists()):
+        return None
+
+    clean_text = str(text).replace("₹", "Rs. ").replace("\u200c", "")
+    scale = 3.0
+    px_font = max(16, int(round(font_size_pt * scale)))
+    max_w_px = max(80, int(round(max_width_pt * scale)))
+
+    try:
+        font = PILImageFont.truetype(str(_FONT_PATH), px_font, layout_engine=PILImageFont.Layout.RAQM)
+    except Exception:
+        return None
+
+    dummy = PILImage.new("RGBA", (10, 10), (0, 0, 0, 0))
+    draw = PILImageDraw.Draw(dummy)
+
+    def text_w(s: str) -> float:
+        bbox = draw.textbbox((0, 0), s, font=font)
+        return float(bbox[2] - bbox[0])
+
+    # Word-wrap paragraphs cleanly
+    wrapped_lines: list[str] = []
+    for raw_para in clean_text.split("\n"):
+        if not raw_para.strip():
+            wrapped_lines.append("")
+            continue
+        words = raw_para.split(" ")
+        cur = ""
+        for w in words:
+            cand = f"{cur} {w}".strip() if cur else w
+            if text_w(cand) <= max_w_px:
+                cur = cand
+            else:
+                if cur:
+                    wrapped_lines.append(cur)
+                cur = w
+        if cur:
+            wrapped_lines.append(cur)
+
+    if not wrapped_lines:
+        return None
+
+    line_h_px = int(round(px_font * line_spacing))
+    pad_x = 2
+    pad_y = 3
+    actual_max_w = max([text_w(ln) for ln in wrapped_lines if ln] or [10.0])
+    img_w = min(max_w_px, int(actual_max_w) + pad_x * 2 + 4)
+    img_h = max(line_h_px, len(wrapped_lines) * line_h_px + pad_y * 2)
+
+    img = PILImage.new("RGBA", (img_w, img_h), (0, 0, 0, 0))
+    d = PILImageDraw.Draw(img)
+    rgba = _rl_color_to_rgba(color)
+
+    y = pad_y
+    for ln in wrapped_lines:
+        if ln:
+            d.text((pad_x, y), ln, font=font, fill=rgba)
+        y += line_h_px
+
+    buf = BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return Image(buf, width=img_w / scale, height=img_h / scale)
+
+
+def _flow_text(
+    text: str,
+    style: ParagraphStyle,
+    max_width_pt: float,
+) -> Any:
+    """Return a crisp RAQM-shaped Image flowable if text has Kannada script, else native Paragraph."""
+    s = str(text if text is not None else "")
+    if _KANNADA_CHECK_RE.search(s):
+        img = _render_kannada_image(
+            s,
+            font_size_pt=float(style.fontSize or 9.0),
+            color=style.textColor or TEXT_DARK,
+            max_width_pt=max_width_pt,
+        )
+        if img is not None:
+            return img
+    return Paragraph(escape(s.replace("₹", "Rs. ")), style)
+
+
 def _compute_deep_analytics(
     df: pd.DataFrame,
     active_metric: str | None,
@@ -123,7 +214,17 @@ def _compute_deep_analytics(
 ) -> dict[str, Any]:
     """Compute multi-period spend, price inflation, matrix, and audit signals from df."""
     if df is None or df.empty:
-        return {"has_multi_period": False, "periods": [], "period_summary": [], "item_metrics": [], "audit_alerts": []}
+        return {
+            "has_multi_period": False,
+            "periods": [],
+            "period_summary": [],
+            "item_metrics": [],
+            "audit_alerts": [],
+            "total_col": active_metric or "Total",
+            "qty_col": None,
+            "total_qty": 0.0,
+            "grand_total": 0.0,
+        }
 
     cols = [str(c) for c in df.columns]
     numeric_cols = [str(c) for c in df.columns if pd.api.types.is_numeric_dtype(df[c])]
@@ -137,6 +238,7 @@ def _compute_deep_analytics(
     qty_col = _find_col(numeric_cols or cols, [r"^qty$", r"quantity", r"units", r"count", r"nos"])
     total_col = (
         _find_col(numeric_cols or cols, [r"^total$", r"line.?total", r"amount", r"spend", r"sales", r"revenue"])
+        or _find_col(numeric_cols or cols, [r"^price", r"unit.?price", r"rate", r"unit.?cost", r"mrp"])
         or (active_metric if active_metric in cols else None)
         or (numeric_cols[0] if numeric_cols else None)
     )
@@ -147,6 +249,7 @@ def _compute_deep_analytics(
     period_agg: dict[str, dict[str, float]] = {}
     item_agg: dict[str, dict[str, Any]] = {}
     grand_total = 0.0
+    total_qty = 0.0
 
     for idx, row in df.iterrows():
         p = str(row.get(period_col, "")).strip() if period_col else "All Data"
@@ -168,6 +271,7 @@ def _compute_deep_analytics(
         unit_price = raw_price if (price_col and price_col != total_col and raw_price > 0) else (spend / qty if qty > 0 else spend)
 
         grand_total += spend
+        total_qty += qty
         period_agg[p]["spend"] += spend
         period_agg[p]["count"] += 1
         period_agg[p]["qty"] += qty
@@ -286,7 +390,10 @@ def _compute_deep_analytics(
         "low_period": low_period,
         "peak_low_diff_pct": peak_low_diff_pct,
         "grand_total": grand_total,
-        "audit_alerts": audit_alerts[:8],
+        "total_qty": total_qty,
+        "total_col": total_col or active_metric or "Total",
+        "qty_col": qty_col,
+        "audit_alerts": audit_alerts[:10],
     }
 
 
@@ -515,8 +622,8 @@ def generate_pdf_report(
     title_style = ParagraphStyle(
         "SMTitle",
         parent=styles["Heading1"],
-        fontSize=16,
-        leading=21,
+        fontSize=15,
+        leading=19,
         textColor=colors.white,
         spaceAfter=2,
     )
@@ -531,7 +638,7 @@ def generate_pdf_report(
         "SMSection",
         parent=styles["Heading2"],
         fontSize=10.5,
-        leading=14.5,
+        leading=14,
         textColor=EMERALD_DARK,
         spaceBefore=8,
         spaceAfter=4,
@@ -540,7 +647,7 @@ def generate_pdf_report(
         "SMBody",
         parent=styles["Normal"],
         fontSize=8.6,
-        leading=13.0,
+        leading=12.6,
         textColor=TEXT_DARK,
     )
     kpi_hdr_style = ParagraphStyle(
@@ -563,7 +670,7 @@ def generate_pdf_report(
         "SMTblHdrW",
         parent=styles["Normal"],
         fontName="Helvetica-Bold",
-        fontSize=7.8,
+        fontSize=7.6,
         leading=10.5,
         textColor=colors.white,
     )
@@ -571,7 +678,7 @@ def generate_pdf_report(
         "SMTblHdrD",
         parent=styles["Normal"],
         fontName="Helvetica-Bold",
-        fontSize=7.8,
+        fontSize=7.6,
         leading=10.5,
         textColor=EMERALD_DARK,
     )
@@ -585,9 +692,41 @@ def generate_pdf_report(
 
     elements: list[Any] = []
     now_str = datetime.now().strftime("%d %b %Y, %I:%M %p")
-    is_curr = is_currency_metric(active_metric)
-    low_items = low_items or []
     deep = _compute_deep_analytics(df, active_metric=active_metric, active_category=active_category)
+
+    # Prefer financial spend metric over Qty for executive dashboard analytics
+    fin_metric = active_metric if is_currency_metric(active_metric) else deep["total_col"]
+    is_curr = is_currency_metric(fin_metric)
+
+    # Build spend-ranked top & low lists from deep analytics if active_metric was Qty
+    spend_top_items = (
+        [
+            {
+                "name": it["item"][:18],
+                "full_name": it["item"],
+                "value": round(it["total_spend"], 2),
+                "percent": round(it["share_pct"], 1),
+                "count": it["occurrences"],
+            }
+            for it in deep["item_metrics"][:10]
+        ]
+        if (not is_currency_metric(active_metric) and deep["item_metrics"])
+        else (top_items or [])
+    )
+    spend_low_items = (
+        [
+            {
+                "name": it["item"][:18],
+                "full_name": it["item"],
+                "value": round(it["total_spend"], 2),
+                "percent": round(it["share_pct"], 1),
+                "count": it["occurrences"],
+            }
+            for it in sorted(deep["item_metrics"], key=lambda x: x["total_spend"])[:8]
+        ]
+        if (not is_currency_metric(active_metric) and deep["item_metrics"])
+        else (low_items or [])
+    )
 
     # 1. Executive Header Banner
     banner_title = _lbl(
@@ -602,8 +741,8 @@ def generate_pdf_report(
     )
     banner = Table(
         [
-            [Paragraph(_kn_markup(banner_title, 180), title_style)],
-            [Paragraph(_kn_markup(banner_sub, 200), sub_style)],
+            [_flow_text(banner_title, title_style, 170 * mm)],
+            [_flow_text(banner_sub, sub_style, 170 * mm)],
         ],
         colWidths=[178 * mm],
     )
@@ -621,112 +760,109 @@ def generate_pdf_report(
     elements.append(banner)
     elements.append(Spacer(1, 8))
 
-    # 2. Executive KPI Scorecard
-    stats = numeric_totals.get(active_metric or "", {})
-    total_val = float(stats.get("sum", deep.get("grand_total", 0.0)))
-    avg_val = float(stats.get("avg", 0.0))
-    max_val = float(stats.get("max", 0.0))
-    min_val = float(stats.get("min", 0.0))
+    # 2. Executive KPI Scorecard (2-tier detailed financial + analytical grid)
+    stats = numeric_totals.get(fin_metric or "", {})
+    total_val = float(deep["grand_total"] if deep["grand_total"] > 0 else stats.get("sum", 0.0))
+    period_avg = total_val / max(len(deep["periods"]), 1)
     rows_count = int(df.shape[0])
-    top1 = top_items[0] if top_items else None
-    low1 = low_items[0] if low_items else None
+    top1 = spend_top_items[0] if spend_top_items else None
+    low1 = spend_low_items[0] if spend_low_items else None
     top1_text = f"{str(top1['full_name'])[:20]} ({top1['percent']}%)" if top1 else "-"
 
     kpi_rows = [
         [
-            Paragraph(_kn_markup(_lbl(rlang, f"Total ({active_metric or 'Metric'})", f"ಒಟ್ಟು ({active_metric or 'ಮೌಲ್ಯ'})")), kpi_hdr_style),
-            Paragraph(_kn_markup(_lbl(rlang, "Average", "ಸರಾಸರಿ")), kpi_hdr_style),
-            Paragraph(_kn_markup(_lbl(rlang, "Peak / Lowest", "ಗರಿಷ್ಠ / ಕನಿಷ್ಠ")), kpi_hdr_style),
-            Paragraph(_kn_markup(_lbl(rlang, "Top Driver", "ಅಗ್ರ ವಸ್ತು")), kpi_hdr_style),
+            _flow_text(_lbl(rlang, f"Total ({fin_metric})", f"ಒಟ್ಟು ವೆಚ್ಚ ({fin_metric})"), kpi_hdr_style, 41 * mm),
+            _flow_text(_lbl(rlang, "Period Average", "ಅವಧಿ ಸರಾಸರಿ"), kpi_hdr_style, 39 * mm),
+            _flow_text(_lbl(rlang, "Peak / Low Period", "ಗರಿಷ್ಠ / ಕನಿಷ್ಠ ಅವಧಿ"), kpi_hdr_style, 41 * mm),
+            _flow_text(_lbl(rlang, "Top Driver", "ಅಗ್ರ ವಸ್ತು"), kpi_hdr_style, 43 * mm),
         ],
         [
-            Paragraph(_kn_markup(_fmt_metric(total_val, is_curr, 2)), kpi_val_style),
-            Paragraph(_kn_markup(_fmt_metric(avg_val, is_curr, 1)), kpi_val_style),
-            Paragraph(_kn_markup(f"{_fmt_metric(max_val, is_curr, 0)} / {_fmt_metric(min_val, is_curr, 0)}"), kpi_val_style),
-            Paragraph(_kn_markup(top1_text), kpi_val_style),
+            _flow_text(_fmt_metric(total_val, is_curr, 2), kpi_val_style, 41 * mm),
+            _flow_text(_fmt_metric(period_avg, is_curr, 2), kpi_val_style, 39 * mm),
+            _flow_text(
+                f"{deep['peak_period']['period']} / {deep['low_period']['period']}"
+                if deep["has_multi_period"]
+                else f"{_fmt_metric(float(stats.get('max', 0)), is_curr, 0)} / {_fmt_metric(float(stats.get('min', 0)), is_curr, 0)}",
+                kpi_val_style,
+                41 * mm,
+            ),
+            _flow_text(top1_text, kpi_val_style, 43 * mm),
+        ],
+        [
+            _flow_text(_lbl(rlang, "Periods & Rows", "ಅವಧಿ ಮತ್ತು ದಾಖಲೆಗಳು"), kpi_hdr_style, 41 * mm),
+            _flow_text(_lbl(rlang, "Core Price Inflation", "ಸರಾಸರಿ ಬೆಲೆ ಏರಿಕೆ"), kpi_hdr_style, 39 * mm),
+            _flow_text(_lbl(rlang, "Total Quantity", "ಒಟ್ಟು ಪ್ರಮಾಣ"), kpi_hdr_style, 41 * mm),
+            _flow_text(_lbl(rlang, "Recurring Items", "ಪುನರಾವರ್ತಿತ ವಸ್ತುಗಳು"), kpi_hdr_style, 43 * mm),
+        ],
+        [
+            _flow_text(f"{len(deep['periods'])} ({rows_count} rows)", kpi_val_style, 41 * mm),
+            _flow_text(f"{deep['core_inflation_pct']:+.1f}%" if deep["has_multi_period"] else "-", kpi_val_style, 39 * mm),
+            _flow_text(f"{deep['total_qty']:,.0f} units", kpi_val_style, 41 * mm),
+            _flow_text(f"{deep['recurring_count']} / {len(deep['item_metrics'])}", kpi_val_style, 43 * mm),
         ],
     ]
-    if deep["has_multi_period"]:
-        kpi_rows.extend(
-            [
-                [
-                    Paragraph(_kn_markup(_lbl(rlang, "Periods Analyzed", "ವಿಶ್ಲೇಷಿಸಿದ ಅವಧಿಗಳು")), kpi_hdr_style),
-                    Paragraph(_kn_markup(_lbl(rlang, "Core Price Inflation", "ಸರಾಸರಿ ಬೆಲೆ ಏರಿಕೆ")), kpi_hdr_style),
-                    Paragraph(_kn_markup(_lbl(rlang, "Peak vs Low Period", "ಗರಿಷ್ಠ vs ಕನಿಷ್ಠ ಅವಧಿ")), kpi_hdr_style),
-                    Paragraph(_kn_markup(_lbl(rlang, "Recurring Items", "ಪುನರಾವರ್ತಿತ ವಸ್ತುಗಳು")), kpi_hdr_style),
-                ],
-                [
-                    Paragraph(_kn_markup(f"{len(deep['periods'])} ({rows_count} rows)"), kpi_val_style),
-                    Paragraph(_kn_markup(f"{deep['core_inflation_pct']:+.1f}%"), kpi_val_style),
-                    Paragraph(_kn_markup(f"+{deep['peak_low_diff_pct']:.1f}% ({deep['peak_period']['period']})"), kpi_val_style),
-                    Paragraph(_kn_markup(f"{deep['recurring_count']} / {len(deep['item_metrics'])}"), kpi_val_style),
-                ],
-            ]
-        )
 
     kpi_table = Table(kpi_rows, colWidths=[44.5 * mm, 42 * mm, 44.5 * mm, 47 * mm])
-    kpi_styles = [
-        ("BACKGROUND", (0, 0), (-1, 0), CREAM_BG),
-        ("BACKGROUND", (0, 1), (-1, 1), colors.white),
-        ("BOX", (0, 0), (-1, -1), 0.75, AMBER_BORDER),
-        ("INNERGRID", (0, 0), (-1, -1), 0.5, AMBER_BORDER),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-        ("LEFTPADDING", (0, 0), (-1, -1), 6),
-    ]
-    if deep["has_multi_period"]:
-        kpi_styles.extend(
+    kpi_table.setStyle(
+        TableStyle(
             [
+                ("BACKGROUND", (0, 0), (-1, 0), CREAM_BG),
+                ("BACKGROUND", (0, 1), (-1, 1), colors.white),
                 ("BACKGROUND", (0, 2), (-1, 2), EMERALD_LIGHT),
                 ("BACKGROUND", (0, 3), (-1, 3), colors.white),
+                ("BOX", (0, 0), (-1, -1), 0.75, AMBER_BORDER),
+                ("INNERGRID", (0, 0), (-1, -1), 0.5, AMBER_BORDER),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
             ]
         )
-    kpi_table.setStyle(TableStyle(kpi_styles))
+    )
     elements.append(kpi_table)
     elements.append(Spacer(1, 8))
 
     # 3. AI Business Overview & Suggestions
-    top3_share = sum(float(i.get("percent") or 0) for i in top_items[:3])
+    top3_share = sum(float(i.get("percent") or 0) for i in spend_top_items[:3])
     top_name = str(top1["full_name"])[:28] if top1 else "N/A"
     low_name = str(low1["full_name"])[:28] if low1 else "N/A"
 
     en_lines = [
-        f"<b>1. Executive Summary:</b> Across {rows_count} records, total {active_metric or 'Sales'} reached {_fmt_metric(total_val, is_curr, 2)} (avg {_fmt_metric(avg_val, is_curr, 1)}).",
-        f"<b>2. Revenue Concentration:</b> {top_name} leads ({top1['percent'] if top1 else 0}% share), while Top 3 items drive {top3_share:.1f}% of volume.",
+        f"1. Executive Summary: Across {rows_count} records ({len(deep['periods'])} period(s)), total {fin_metric} reached {_fmt_metric(total_val, is_curr, 2)} with a period average of {_fmt_metric(period_avg, is_curr, 2)}.",
+        f"2. Spend Concentration: {top_name} leads ({top1['percent'] if top1 else 0}% share), while Top 3 items drive {top3_share:.1f}% of total spend.",
     ]
     kn_lines = [
-        f"<b>1. {_kn_markup('ಸಾರಾಂಶ')}:</b> {_kn_markup(f'ಒಟ್ಟು {rows_count} ದಾಖಲೆಗಳಲ್ಲಿ')} {active_metric or 'Sales'} {_fmt_metric(total_val, is_curr, 2)} ({_kn_markup('ಸರಾಸರಿ')} {_fmt_metric(avg_val, is_curr, 1)}) {_kn_markup('ಆಗಿದೆ')}.",
-        f"<b>2. {_kn_markup('ಪ್ರಮುಖ ವಸ್ತುಗಳು')}:</b> {_kn_markup(top_name)} ({top1['percent'] if top1 else 0}%) {_kn_markup('ಮುಂಚೂಣಿಯಲ್ಲಿದೆ, ಹಾಗೂ ಟಾಪ್ 3 ವಸ್ತುಗಳು')} {top3_share:.1f}% {_kn_markup('ಪಾಲು ಹೊಂದಿವೆ')}.",
+        f"1. ಸಾರಾಂಶ: ಒಟ್ಟು {rows_count} ದಾಖಲೆಗಳಲ್ಲಿ ({len(deep['periods'])} ಅವಧಿ), ಒಟ್ಟು {fin_metric} {_fmt_metric(total_val, is_curr, 2)} ಹಾಗೂ ಅವಧಿ ಸರಾಸರಿ {_fmt_metric(period_avg, is_curr, 2)} ಆಗಿದೆ.",
+        f"2. ಪ್ರಮುಖ ವಸ್ತುಗಳು: {top_name} ({top1['percent'] if top1 else 0}%) ಮುಂಚೂಣಿಯಲ್ಲಿದೆ, ಹಾಗೂ ಟಾಪ್ 3 ವಸ್ತುಗಳು {top3_share:.1f}% ಪಾಲು ಹೊಂದಿವೆ.",
     ]
 
     if deep["has_multi_period"]:
         top_inf = deep["inflation_leaders"][0] if deep["inflation_leaders"] else None
         inf_str = f"{top_inf['item']} ({top_inf['price_change_pct']:+.1f}%)" if top_inf else "N/A"
         en_lines.append(
-            f"<b>3. Period & Price Audit:</b> Peak period was {deep['peak_period']['period']} ({_fmt_metric(deep['peak_period']['spend'], is_curr, 2)}). Avg core price movement is {deep['core_inflation_pct']:+.1f}%, led by {inf_str}."
+            f"3. Period & Price Audit: Peak period was {deep['peak_period']['period']} ({_fmt_metric(deep['peak_period']['spend'], is_curr, 2)}, +{deep['peak_low_diff_pct']:.1f}% above {deep['low_period']['period']}). Avg core price inflation is {deep['core_inflation_pct']:+.1f}%, led by {inf_str}."
         )
         kn_lines.append(
-            f"<b>3. {_kn_markup('ಅವಧಿ ಮತ್ತು ಬೆಲೆ ಆಡಿಟ್')}:</b> {_kn_markup('ಗರಿಷ್ಠ ಅವಧಿ')} {deep['peak_period']['period']} ({_fmt_metric(deep['peak_period']['spend'], is_curr, 2)}). {_kn_markup('ಸರಾಸರಿ ಬೆಲೆ ಬದಲಾವಣೆ')} {deep['core_inflation_pct']:+.1f}% ({_kn_markup(inf_str)})."
+            f"3. ಅವಧಿ ಮತ್ತು ಬೆಲೆ ಆಡಿಟ್: ಗರಿಷ್ಠ ಅವಧಿ {deep['peak_period']['period']} ({_fmt_metric(deep['peak_period']['spend'], is_curr, 2)}). ಸರಾಸರಿ ಬೆಲೆ ಏರಿಕೆ {deep['core_inflation_pct']:+.1f}% ({inf_str})."
         )
     else:
         en_lines.append(
-            f"<b>3. Slow-Moving Watchlist:</b> {low_name} recorded the lowest volume ({_fmt_metric(float(low1.get('value', 0)), is_curr, 0) if low1 else '-'}). Consider combo offers."
+            f"3. Slow-Moving Watchlist: {low_name} recorded the lowest spend ({_fmt_metric(float(low1.get('value', 0)), is_curr, 0) if low1 else '-'}). Consider combo offers or adjusting reorder levels."
         )
         kn_lines.append(
-            f"<b>3. {_kn_markup('ಕಡಿಮೆ ಮಾರಾಟದ ವಸ್ತು')}:</b> {_kn_markup(low_name)} ({_fmt_metric(float(low1.get('value', 0)), is_curr, 0) if low1 else '-'}) {_kn_markup('ಕಡಿಮೆ ಮಾರಾಟ ಕಂಡಿದೆ. ಕಾಂಬೊ ಆಫರ್ ಪರಿಗಣಿಸಿ')}."
+            f"3. ಕಡಿಮೆ ಮಾರಾಟದ ವಸ್ತು: {low_name} ({_fmt_metric(float(low1.get('value', 0)), is_curr, 0) if low1 else '-'}) ಕಡಿಮೆ ಮಾರಾಟ ಕಂಡಿದೆ. ಕಾಂಬೊ ಆಫರ್ ಪರಿಗಣಿಸಿ."
         )
 
-    en_lines.append("<b>4. Shopkeeper Tips:</b> Keep top-3 fast-moving items stocked, negotiate supplier rates on high-inflation items, and track daily bills via SheetMind-AI.")
-    kn_lines.append(f"<b>4. {_kn_markup('ವ್ಯಾಪಾರ ಸಲಹೆಗಳು')}:</b> {_kn_markup('ಟಾಪ್-3 ವೇಗವಾಗಿ ಮಾರಾಟವಾಗುವ ವಸ್ತುಗಳ ಸ್ಟಾಕ್ ಕಾಪಾಡಿ ಮತ್ತು ಹೆಚ್ಚಿನ ಬೆಲೆ ಏರಿಕೆಯ ವಸ್ತುಗಳ ಖರೀದಿ ದರ ಪರಿಶೀಲಿಸಿ.')}")
+    en_lines.append("4. Actionable Tips: Keep top-3 fast-moving items stocked, negotiate supplier rates on high-inflation items, and monitor monthly bills via SheetMind-AI.")
+    kn_lines.append("4. ವ್ಯಾಪಾರ ಸಲಹೆಗಳು: ಟಾಪ್-3 ವೇಗವಾಗಿ ಮಾರಾಟವಾಗುವ ವಸ್ತುಗಳ ಸ್ಟಾಕ್ ಕಾಪಾಡಿ ಮತ್ತು ಹೆಚ್ಚಿನ ಬೆಲೆ ಏರಿಕೆಯ ವಸ್ತುಗಳ ಖರೀದಿ ದರ ಪರಿಶೀಲಿಸಿ.")
 
     if rlang == "kn":
-        overview_lines = kn_lines
+        overview_text = "\n".join(kn_lines)
     elif rlang == "bilingual":
-        overview_lines = en_lines + ["<br/>"] + kn_lines
+        overview_text = "\n".join(en_lines + [""] + kn_lines)
     else:
-        overview_lines = en_lines
+        overview_text = "\n".join(en_lines)
 
-    ai_box = Table([[Paragraph("<br/>".join(overview_lines), body_style)]], colWidths=[178 * mm])
+    ai_box = Table([[_flow_text(overview_text, body_style, 170 * mm)]], colWidths=[178 * mm])
     ai_box.setStyle(
         TableStyle(
             [
@@ -739,19 +875,21 @@ def generate_pdf_report(
             ]
         )
     )
-    elements.append(Paragraph(_kn_markup(_lbl(rlang, "AI Executive Overview & Insights", "AI ವ್ಯಾಪಾರ ಸಾರಾಂಶ ಮತ್ತು ಸಲಹೆಗಳು")), section_style))
+    elements.append(_flow_text(_lbl(rlang, "AI Executive Overview & Actionable Insights", "AI ವ್ಯಾಪಾರ ಸಾರಾಂಶ ಮತ್ತು ಸಲಹೆಗಳು"), section_style, 176 * mm))
+    elements.append(Spacer(1, 2))
     elements.append(ai_box)
     elements.append(Spacer(1, 8))
 
     # 4. Visualized Charts Row 1: Period Trend + Share Pie
     elements.append(CondPageBreak(65 * mm))
-    elements.append(Paragraph(_kn_markup(_lbl(rlang, "Visual Analytics Dashboard", "ದೃಶ್ಯ ವಿಶ್ಲೇಷಣಾ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್")), section_style))
+    elements.append(_flow_text(_lbl(rlang, "Visual Analytics Dashboard", "ದೃಶ್ಯ ವಿಶ್ಲೇಷಣಾ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್"), section_style, 176 * mm))
+    elements.append(Spacer(1, 3))
     left_chart_1 = (
         _build_period_trend_drawing(deep["period_summary"], "Period-by-Period Spend Trend")
         if deep["has_multi_period"]
-        else _build_bar_chart_drawing(top_items, f"Top Performing ({_safe_text(active_metric or 'Value', 14)})", EMERALD_MID)
+        else _build_bar_chart_drawing(spend_top_items, f"Top Performing ({_safe_text(fin_metric, 14)})", EMERALD_MID)
     )
-    right_chart_1 = _build_share_pie_drawing(top_items, "Top Share Distribution (%)")
+    right_chart_1 = _build_share_pie_drawing(spend_top_items, "Top Share Distribution (%)")
     if left_chart_1 and right_chart_1:
         chart_row_1 = Table([[left_chart_1, right_chart_1]], colWidths=[89 * mm, 89 * mm])
         chart_row_1.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
@@ -762,8 +900,8 @@ def generate_pdf_report(
         elements.append(Spacer(1, 6))
 
     # 5. Visualized Charts Row 2: Top Selling vs Slow-Moving
-    top_bar = _build_bar_chart_drawing(top_items, "Top Selling Items", EMERALD_MID)
-    low_bar = _build_bar_chart_drawing(low_items, "Slow-Moving / Least Items", AMBER_ACCENT)
+    top_bar = _build_bar_chart_drawing(spend_top_items, f"Top Spend Items ({_safe_text(fin_metric, 12)})", EMERALD_MID)
+    low_bar = _build_bar_chart_drawing(spend_low_items, "Slow-Moving / Least Spend Items", AMBER_ACCENT)
     if top_bar and low_bar:
         chart_row_2 = Table([[top_bar, low_bar]], colWidths=[89 * mm, 89 * mm])
         chart_row_2.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
@@ -773,38 +911,39 @@ def generate_pdf_report(
         elements.append(top_bar)
         elements.append(Spacer(1, 6))
 
-    # 6. Price Inflation / Unit Price Leaderboard Chart
+    # 6. Price Inflation Leaderboard Chart
     if deep["inflation_leaders"]:
         elements.append(CondPageBreak(58 * mm))
         inf_title = (
             "Price Inflation Leaderboard (% Change Across Periods)"
             if deep["has_multi_period"]
-            else f"Highest Unit Price Items ({_safe_text(active_metric or 'Price', 16)})"
+            else f"Highest Unit Price Items ({_safe_text(fin_metric, 16)})"
         )
         inf_chart = _build_inflation_hbar_drawing(deep["inflation_leaders"], deep["has_multi_period"], inf_title)
         if inf_chart:
             elements.append(inf_chart)
             elements.append(Spacer(1, 8))
 
-    # 7. Period Reconciliation Summary & Audit Signals
+    # 7. Period Reconciliation Summary, Audit Signals & Master Item Matrix
     if deep["has_multi_period"]:
         elements.append(CondPageBreak(50 * mm))
-        elements.append(Paragraph(_kn_markup(_lbl(rlang, "Period Reconciliation & Price Audit", "ಅವಧಿವಾರು ಲೆಕ್ಕಪತ್ರ ಮತ್ತು ಬೆಲೆ ಆಡಿಟ್")), section_style))
+        elements.append(_flow_text(_lbl(rlang, "Period Reconciliation & Price Audit", "ಅವಧಿವಾರು ಲೆಕ್ಕಪತ್ರ ಮತ್ತು ಬೆಲೆ ಆಡಿಟ್"), section_style, 176 * mm))
+        elements.append(Spacer(1, 3))
         p_rows = [
             [
-                Paragraph(_kn_markup(_lbl(rlang, "Period", "ಅವಧಿ")), tbl_hdr_white),
-                Paragraph(_kn_markup(_lbl(rlang, "Rows", "ಸಾಲುಗಳು")), tbl_hdr_white),
-                Paragraph(_kn_markup(_lbl(rlang, "Qty", "ಪ್ರಮಾಣ")), tbl_hdr_white),
-                Paragraph(_kn_markup(_lbl(rlang, "Avg Price", "ಸರಾಸರಿ ಬೆಲೆ")), tbl_hdr_white),
-                Paragraph(_kn_markup(_lbl(rlang, "Total", "ಒಟ್ಟು")), tbl_hdr_white),
-                Paragraph(_kn_markup(_lbl(rlang, "MoM %", "ಬದಲಾವಣೆ")), tbl_hdr_white),
+                _flow_text(_lbl(rlang, "Period", "ಅವಧಿ"), tbl_hdr_white, 34 * mm),
+                _flow_text(_lbl(rlang, "Rows", "ಸಾಲುಗಳು"), tbl_hdr_white, 18 * mm),
+                _flow_text(_lbl(rlang, "Qty", "ಪ್ರಮಾಣ"), tbl_hdr_white, 22 * mm),
+                _flow_text(_lbl(rlang, "Avg Price", "ಸರಾಸರಿ ಬೆಲೆ"), tbl_hdr_white, 32 * mm),
+                _flow_text(_lbl(rlang, "Total", "ಒಟ್ಟು"), tbl_hdr_white, 34 * mm),
+                _flow_text(_lbl(rlang, "MoM %", "ಬದಲಾವಣೆ"), tbl_hdr_white, 24 * mm),
             ]
         ]
         for ps in deep["period_summary"]:
             mom_str = f"{ps['mom_pct']:+.1f}%" if ps["mom_pct"] is not None else "-"
             p_rows.append(
                 [
-                    Paragraph(_kn_markup(ps["period"], 22), tbl_cell),
+                    _flow_text(ps["period"], tbl_cell, 34 * mm),
                     str(ps["count"]),
                     f"{ps['qty']:,.1f}",
                     _fmt_metric(ps["avg_unit_price"], is_curr, 2),
@@ -832,9 +971,9 @@ def generate_pdf_report(
         if deep["audit_alerts"]:
             alert_rows = [
                 [
-                    Paragraph(_kn_markup(_lbl(rlang, "Signal", "ಸೂಚನೆ")), tbl_hdr_dark),
-                    Paragraph(_kn_markup(_lbl(rlang, "Item", "ವಸ್ತು")), tbl_hdr_dark),
-                    Paragraph(_kn_markup(_lbl(rlang, "Observation", "ವಿವರ")), tbl_hdr_dark),
+                    _flow_text(_lbl(rlang, "Signal", "ಸೂಚನೆ"), tbl_hdr_dark, 28 * mm),
+                    _flow_text(_lbl(rlang, "Item", "ವಸ್ತು"), tbl_hdr_dark, 46 * mm),
+                    _flow_text(_lbl(rlang, "Observation", "ವಿವರ"), tbl_hdr_dark, 96 * mm),
                 ]
             ]
             for al in deep["audit_alerts"]:
@@ -842,9 +981,9 @@ def generate_pdf_report(
                 msg = al["msg_kn"] if rlang == "kn" else al["msg"]
                 alert_rows.append(
                     [
-                        Paragraph(_kn_markup(sig, 20), tbl_cell),
-                        Paragraph(_kn_markup(al["item"], 30), tbl_cell),
-                        Paragraph(_kn_markup(msg, 80), tbl_cell),
+                        _flow_text(sig, tbl_cell, 28 * mm),
+                        _flow_text(al["item"], tbl_cell, 46 * mm),
+                        _flow_text(msg, tbl_cell, 96 * mm),
                     ]
                 )
             t_alerts = Table(alert_rows, colWidths=[30 * mm, 48 * mm, 100 * mm])
@@ -862,22 +1001,23 @@ def generate_pdf_report(
             elements.append(t_alerts)
             elements.append(Spacer(1, 8))
 
-        # Master Item Comparison Matrix
+        # Master Item Comparison Matrix (up to 25 items)
         matrix_periods = deep["periods"][:4]
         elements.append(CondPageBreak(55 * mm))
-        elements.append(Paragraph(_kn_markup(_lbl(rlang, "Item Comparison Matrix (Top 12)", "ವಸ್ತುಗಳ ಹೋಲಿಕೆ ಕೋಷ್ಟಕ (ಟಾಪ್ 12)")), section_style))
+        elements.append(_flow_text(_lbl(rlang, "Master Item Comparison Matrix", "ಸಂಪೂರ್ಣ ವಸ್ತುಗಳ ಹೋಲಿಕೆ ಕೋಷ್ಟಕ"), section_style, 176 * mm))
+        elements.append(Spacer(1, 3))
         m_header = (
-            [Paragraph(_kn_markup(_lbl(rlang, "Item Name", "ವಸ್ತುವಿನ ಹೆಸರು")), tbl_hdr_white)]
-            + [Paragraph(_kn_markup(p, 12), tbl_hdr_white) for p in matrix_periods]
+            [_flow_text(_lbl(rlang, "Item Name", "ವಸ್ತುವಿನ ಹೆಸರು"), tbl_hdr_white, 42 * mm)]
+            + [_flow_text(p, tbl_hdr_white, 20 * mm) for p in matrix_periods]
             + [
-                Paragraph(_kn_markup(_lbl(rlang, "Total", "ಒಟ್ಟು")), tbl_hdr_white),
-                Paragraph(_kn_markup(_lbl(rlang, "Share", "ಪಾಲು")), tbl_hdr_white),
+                _flow_text(_lbl(rlang, "Total", "ಒಟ್ಟು"), tbl_hdr_white, 22 * mm),
+                _flow_text(_lbl(rlang, "Share", "ಪಾಲು"), tbl_hdr_white, 14 * mm),
                 Paragraph("Delta %", tbl_hdr_white),
             ]
         )
         m_rows = [m_header]
-        for it in deep["item_metrics"][:12]:
-            m_row: list[Any] = [Paragraph(_kn_markup(it["item"], 26), tbl_cell)]
+        for it in deep["item_metrics"][:25]:
+            m_row: list[Any] = [_flow_text(it["item"], tbl_cell, 42 * mm)]
             for p in matrix_periods:
                 slot = it["by_period"].get(p)
                 m_row.append(_fmt_metric(slot["spend"], is_curr, 0) if slot else "-")
@@ -906,23 +1046,24 @@ def generate_pdf_report(
         elements.append(Spacer(1, 8))
 
     # 8. Top Items Table
-    if top_items:
+    if spend_top_items:
         elements.append(CondPageBreak(45 * mm))
-        elements.append(Paragraph(_kn_markup(_lbl(rlang, f"Top Selling Items ({active_metric or 'Value'})", f"ಹೆಚ್ಚು ಮಾರಾಟವಾದ ವಸ್ತುಗಳು ({active_metric or 'ಮೌಲ್ಯ'})")), section_style))
+        elements.append(_flow_text(_lbl(rlang, f"Top Selling Items ({fin_metric})", f"ಹೆಚ್ಚು ಮಾರಾಟವಾದ ವಸ್ತುಗಳು ({fin_metric})"), section_style, 176 * mm))
+        elements.append(Spacer(1, 3))
         item_rows = [
             [
                 Paragraph("#", tbl_hdr_white),
-                Paragraph(_kn_markup(_lbl(rlang, "Item / Category", "ವಸ್ತು / ವಿಭಾಗ")), tbl_hdr_white),
-                Paragraph(_kn_markup(_lbl(rlang, "Value", "ಮೌಲ್ಯ")), tbl_hdr_white),
-                Paragraph(_kn_markup(_lbl(rlang, "Share", "ಪಾಲು")), tbl_hdr_white),
-                Paragraph(_kn_markup(_lbl(rlang, "Records", "ದಾಖಲೆಗಳು")), tbl_hdr_white),
+                _flow_text(_lbl(rlang, "Item / Category", "ವಸ್ತು / ವಿಭಾಗ"), tbl_hdr_white, 78 * mm),
+                _flow_text(_lbl(rlang, "Value", "ಮೌಲ್ಯ"), tbl_hdr_white, 34 * mm),
+                _flow_text(_lbl(rlang, "Share", "ಪಾಲು"), tbl_hdr_white, 22 * mm),
+                _flow_text(_lbl(rlang, "Records", "ದಾಖಲೆಗಳು"), tbl_hdr_white, 22 * mm),
             ]
         ]
-        for idx, it in enumerate(top_items[:10], start=1):
+        for idx, it in enumerate(spend_top_items[:10], start=1):
             item_rows.append(
                 [
                     str(idx),
-                    Paragraph(_kn_markup(it.get("full_name") or it.get("name"), 38), tbl_cell),
+                    _flow_text(it.get("full_name") or it.get("name"), tbl_cell, 78 * mm),
                     _fmt_metric(float(it.get("value", 0)), is_curr, 2),
                     f"{it.get('percent', 0)}%",
                     str(it.get("count", "-")),
@@ -946,23 +1087,24 @@ def generate_pdf_report(
         elements.append(Spacer(1, 6))
 
     # 9. Least Selling Table
-    if low_items:
+    if spend_low_items:
         elements.append(CondPageBreak(42 * mm))
-        elements.append(Paragraph(_kn_markup(_lbl(rlang, f"Least Selling Items ({active_metric or 'Value'})", f"ಕಡಿಮೆ ಮಾರಾಟವಾದ ವಸ್ತುಗಳು ({active_metric or 'ಮೌಲ್ಯ'})")), section_style))
+        elements.append(_flow_text(_lbl(rlang, f"Least Selling Items ({fin_metric})", f"ಕಡಿಮೆ ಮಾರಾಟವಾದ ವಸ್ತುಗಳು ({fin_metric})"), section_style, 176 * mm))
+        elements.append(Spacer(1, 3))
         low_rows = [
             [
                 Paragraph("#", tbl_hdr_dark),
-                Paragraph(_kn_markup(_lbl(rlang, "Item / Category", "ವಸ್ತು / ವಿಭಾಗ")), tbl_hdr_dark),
-                Paragraph(_kn_markup(_lbl(rlang, "Value", "ಮೌಲ್ಯ")), tbl_hdr_dark),
-                Paragraph(_kn_markup(_lbl(rlang, "Share", "ಪಾಲು")), tbl_hdr_dark),
-                Paragraph(_kn_markup(_lbl(rlang, "Records", "ದಾಖಲೆಗಳು")), tbl_hdr_dark),
+                _flow_text(_lbl(rlang, "Item / Category", "ವಸ್ತು / ವಿಭಾಗ"), tbl_hdr_dark, 78 * mm),
+                _flow_text(_lbl(rlang, "Value", "ಮೌಲ್ಯ"), tbl_hdr_dark, 34 * mm),
+                _flow_text(_lbl(rlang, "Share", "ಪಾಲು"), tbl_hdr_dark, 22 * mm),
+                _flow_text(_lbl(rlang, "Records", "ದಾಖಲೆಗಳು"), tbl_hdr_dark, 22 * mm),
             ]
         ]
-        for idx, it in enumerate(low_items[:8], start=1):
+        for idx, it in enumerate(spend_low_items[:8], start=1):
             low_rows.append(
                 [
                     str(idx),
-                    Paragraph(_kn_markup(it.get("full_name") or it.get("name"), 38), tbl_cell),
+                    _flow_text(it.get("full_name") or it.get("name"), tbl_cell, 78 * mm),
                     _fmt_metric(float(it.get("value", 0)), is_curr, 2),
                     f"{it.get('percent', 0)}%",
                     str(it.get("count", "-")),
@@ -988,21 +1130,22 @@ def generate_pdf_report(
     # 10. Numeric Column Stats
     if numeric_totals:
         elements.append(CondPageBreak(40 * mm))
-        elements.append(Paragraph(_kn_markup(_lbl(rlang, "Numeric Column Summary", "ಸಂಖ್ಯಾ ಕಾಲಮ್ ಸಾರಾಂಶ")), section_style))
+        elements.append(_flow_text(_lbl(rlang, "Numeric Column Summary", "ಸಂಖ್ಯಾ ಕಾಲಮ್ ಸಾರಾಂಶ"), section_style, 176 * mm))
+        elements.append(Spacer(1, 3))
         stat_rows = [
             [
-                Paragraph(_kn_markup(_lbl(rlang, "Column", "ಕಾಲಮ್")), tbl_hdr_dark),
-                Paragraph(_kn_markup(_lbl(rlang, "Sum", "ಒಟ್ಟು")), tbl_hdr_dark),
-                Paragraph(_kn_markup(_lbl(rlang, "Average", "ಸರಾಸರಿ")), tbl_hdr_dark),
-                Paragraph(_kn_markup(_lbl(rlang, "Min", "ಕನಿಷ್ಠ")), tbl_hdr_dark),
-                Paragraph(_kn_markup(_lbl(rlang, "Max", "ಗರಿಷ್ಠ")), tbl_hdr_dark),
+                _flow_text(_lbl(rlang, "Column", "ಕಾಲಮ್"), tbl_hdr_dark, 46 * mm),
+                _flow_text(_lbl(rlang, "Sum", "ಒಟ್ಟು"), tbl_hdr_dark, 32 * mm),
+                _flow_text(_lbl(rlang, "Average", "ಸರಾಸರಿ"), tbl_hdr_dark, 32 * mm),
+                _flow_text(_lbl(rlang, "Min", "ಕನಿಷ್ಠ"), tbl_hdr_dark, 28 * mm),
+                _flow_text(_lbl(rlang, "Max", "ಗರಿಷ್ಠ"), tbl_hdr_dark, 28 * mm),
             ]
         ]
         for col, st in list(numeric_totals.items())[:8]:
             col_curr = is_currency_metric(col)
             stat_rows.append(
                 [
-                    Paragraph(_kn_markup(col, 28), tbl_cell),
+                    _flow_text(col, tbl_cell, 46 * mm),
                     _fmt_metric(float(st["sum"]), col_curr, 2),
                     _fmt_metric(float(st["avg"]), col_curr, 2),
                     _fmt_metric(float(st["min"]), col_curr, 2),
@@ -1029,12 +1172,13 @@ def generate_pdf_report(
     # 11. Sample Data Rows
     if not df.empty:
         elements.append(CondPageBreak(45 * mm))
-        elements.append(Paragraph(_kn_markup(_lbl(rlang, "Data Preview (First 20 Rows)", "ಡೇಟಾ ಪೂರ್ವವೀಕ್ಷಣೆ (ಮೊದಲ 20 ಸಾಲುಗಳು)")), section_style))
+        elements.append(_flow_text(_lbl(rlang, "Data Preview (First 20 Rows)", "ಡೇಟಾ ಪೂರ್ವವೀಕ್ಷಣೆ (ಮೊದಲ 20 ಸಾಲುಗಳು)"), section_style, 176 * mm))
+        elements.append(Spacer(1, 3))
         preview_cols = [str(c) for c in df.columns[:6]]
-        data_rows = [[Paragraph(_kn_markup(c, 18), tbl_hdr_white) for c in preview_cols]]
-        for _, row in df.head(20).iterrows():
-            data_rows.append([Paragraph(_kn_markup(row.get(c, ""), 22), tbl_cell) for c in df.columns[:6]])
         col_w = (178 * mm) / max(len(preview_cols), 1)
+        data_rows = [[_flow_text(c, tbl_hdr_white, col_w - 4) for c in preview_cols]]
+        for _, row in df.head(20).iterrows():
+            data_rows.append([_flow_text(row.get(c, ""), tbl_cell, col_w - 4) for c in df.columns[:6]])
         t_data = Table(data_rows, colWidths=[col_w] * len(preview_cols))
         t_data.setStyle(
             TableStyle(
