@@ -7,6 +7,7 @@ const Home = lazy(() => import("./pages/Home"));
 const Files = lazy(() => import("./pages/Files"));
 const Snap = lazy(() => import("./pages/Snap"));
 const Insights = lazy(() => import("./pages/Insights"));
+const DeepAnalytics = lazy(() => import("./pages/DeepAnalytics"));
 const Profile = lazy(() => import("./pages/Profile"));
 const Help = lazy(() => import("./pages/Help"));
 const Login = lazy(() => import("./pages/Login"));
@@ -72,6 +73,14 @@ export default function App() {
                 element={
                   <ProtectedRoute>
                     <Insights />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/deep-analytics"
+                element={
+                  <ProtectedRoute>
+                    <DeepAnalytics />
                   </ProtectedRoute>
                 }
               />

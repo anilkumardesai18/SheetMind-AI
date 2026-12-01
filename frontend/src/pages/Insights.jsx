@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
+  ArrowRight,
   Award,
   FileDown,
   GitCompare,
@@ -9,6 +10,7 @@ import {
   RefreshCw,
   Share2,
   ShoppingBag,
+  Sparkles,
   Trash2,
   TrendingUp,
 } from "lucide-react";
@@ -443,6 +445,31 @@ export default function Insights() {
               filename={selectedFile.filename}
             />
           )}
+
+          {/* Entry card to Detailed Multi-Period & Price Inflation Dashboard */}
+          <section className="bg-gradient-to-r from-[#0B3D2E] to-[#0E5A3E] text-white card-20 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+            <div className="space-y-1.5 max-w-2xl">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-emerald-100 text-[11px] font-bold uppercase tracking-wider">
+                <Sparkles className="w-3 h-3" />
+                {t("deep_card_badge")}
+              </span>
+              <h3 className="text-base sm:text-lg font-extrabold tracking-tight">
+                {t("deep_card_title")}
+              </h3>
+              <p className="text-xs text-emerald-100/90 leading-relaxed">
+                {t("deep_card_desc")}
+              </p>
+            </div>
+            <Link
+              to={`/deep-analytics?file=${encodeURIComponent(selectedId)}${
+                details?.active_sheet ? `&sheet=${encodeURIComponent(details.active_sheet)}` : ""
+              }`}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#FFF8E7] text-[#0B3D2E] text-xs font-extrabold hover:bg-amber-100 transition-colors shrink-0 shadow-sm"
+            >
+              {t("deep_card_cta")}
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </section>
         </>
       )}
 
