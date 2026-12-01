@@ -10,7 +10,7 @@ export function AppProvider({ children }) {
   const { accessToken, user } = useAuth();
   const [lang, setLangState] = useState(() => localStorage.getItem("lang") || "en");
   const [theme, setThemeState] = useState(() => localStorage.getItem("theme") || "light");
-  const [shopName, setShopNameState] = useState(() => localStorage.getItem("shopName") || "Anil Kumar Kirana");
+  const [shopName, setShopNameState] = useState(() => localStorage.getItem("shopName") || "My Shop");
   const [activeFileId, setActiveFileIdState] = useState(() => localStorage.getItem("activeFileId") || "");
   const [activeSheetName, setActiveSheetName] = useState("");
   const [files, setFiles] = useState([]);

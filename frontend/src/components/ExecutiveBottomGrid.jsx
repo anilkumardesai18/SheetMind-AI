@@ -92,7 +92,10 @@ function RankedLeaderboard({ items, metricName, selectedItem, onSelectItem }) {
 
 export default function ExecutiveBottomGrid({
   items = [],
+  lowItems = [],
   trendData = [],
+  metricStats = null,
+  rowsCount = 0,
   activeMetric = "",
   viewMode = "bar",
   selectedItem = "",
@@ -102,11 +105,58 @@ export default function ExecutiveBottomGrid({
   onExplainCard,
 }) {
   const { lang, t } = useApp();
-  const milestones = items.slice(0, 5);
+  const chartItems = lowItems.length > 0 ? lowItems : items;
+  const leftTitle =
+    lowItems.length > 0
+      ? lang === "kn"
+        ? "ಕಡಿಮೆ ಮಾರಾಟವಾದ ವಸ್ತುಗಳು (Slow-Moving)"
+        : "Slow-Moving / Low Performing Items"
+      : viewMode === "rank"
+        ? t("ranked_items")
+        : t("best_days");
+
+  const top1 = items[0];
+  const benchmarks = [
+    {
+      num: "01",
+      title: lang === "kn" ? "ಗರಿಷ್ಠ ದಾಖಲೆ" : "Peak Record",
+      val: formatMetricValue(metricStats?.max ?? top1?.value ?? 0, activeMetric, 0),
+      sub: top1 ? top1.name : activeMetric,
+      filterName: top1 ? top1.full_name || top1.name : "",
+    },
+    {
+      num: "02",
+      title: lang === "kn" ? "ಸರಾಸರಿ" : "Average",
+      val: formatMetricValue(metricStats?.avg ?? 0, activeMetric, 0),
+      sub: lang === "kn" ? "ಪ್ರತಿ ದಾಖಲೆ" : "Per record",
+      filterName: "",
+    },
+    {
+      num: "03",
+      title: lang === "kn" ? "ಅಗ್ರ ಪಾಲು" : "Top Share",
+      val: top1 ? `${top1.percent}%` : "0%",
+      sub: top1 ? top1.name : "-",
+      filterName: top1 ? top1.full_name || top1.name : "",
+    },
+    {
+      num: "04",
+      title: lang === "kn" ? "ಕನಿಷ್ಠ ದಾಖಲೆ" : "Lowest Record",
+      val: formatMetricValue(metricStats?.min ?? lowItems[0]?.value ?? 0, activeMetric, 0),
+      sub: lowItems[0] ? lowItems[0].name : activeMetric,
+      filterName: lowItems[0] ? lowItems[0].full_name || lowItems[0].name : "",
+    },
+    {
+      num: "05",
+      title: lang === "kn" ? "ಒಟ್ಟು ದಾಖಲೆ" : "Total Rows",
+      val: String(rowsCount),
+      sub: lang === "kn" ? "ಶೀಟ್ ಸಾಲುಗಳು" : "Records in sheet",
+      filterName: "",
+    },
+  ];
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      {/* Left: Tracked Bar Chart OR Ranked Leaderboard */}
+      {/* Left: Slow-Moving Items Bar Chart OR Leaderboard */}
       <div
         id="chart-breakdown"
         className={`bg-white card-20 border p-4 sm:p-5 shadow-sm transition ${
@@ -114,9 +164,7 @@ export default function ExecutiveBottomGrid({
         }`}
       >
         <div className="flex items-center justify-between gap-2 mb-3">
-          <h4 className="text-sm font-bold text-[#0B3D2E]">
-            {viewMode === "rank" ? t("ranked_items") : t("best_days")}
-          </h4>
+          <h4 className="text-sm font-bold text-[#0B3D2E]">{leftTitle}</h4>
           {onExplainCard ? (
             <button
               type="button"
@@ -129,9 +177,9 @@ export default function ExecutiveBottomGrid({
           ) : null}
         </div>
 
-        {viewMode === "rank" && items.length > 0 ? (
+        {viewMode === "rank" && chartItems.length > 0 ? (
           <RankedLeaderboard
-            items={items}
+            items={chartItems}
             metricName={activeMetric}
             selectedItem={selectedItem}
             onSelectItem={onSelectItem}
@@ -139,23 +187,23 @@ export default function ExecutiveBottomGrid({
         ) : (
           <div className="w-full h-60">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={items.length ? items : trendData}>
+              <BarChart data={chartItems.length ? chartItems : trendData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#F3E5C3" vertical={false} />
-                <XAxis dataKey={items.length ? "name" : "label"} tick={{ fontSize: 10 }} />
+                <XAxis dataKey={chartItems.length ? "name" : "label"} tick={{ fontSize: 10 }} />
                 <YAxis tick={{ fontSize: 10 }} width={45} />
                 <Tooltip content={<BilingualTooltip lang={lang} metricName={activeMetric} />} />
                 <Bar
-                  dataKey={items.length ? "value" : "Sales"}
+                  dataKey={chartItems.length ? "value" : "Sales"}
                   radius={[6, 6, 0, 0]}
                   background={{ fill: "#FBF6EA", radius: 6 }}
                   className="cursor-pointer"
                   onClick={(entry) => {
-                    if (!onSelectItem || !items.length) return;
+                    if (!onSelectItem || !chartItems.length) return;
                     const fullName = entry?.full_name || entry?.name;
                     if (fullName) onSelectItem(selectedItem === fullName ? "" : fullName);
                   }}
                 >
-                  {(items.length ? items : trendData).map((entry, idx) => {
+                  {(chartItems.length ? chartItems : trendData).map((entry, idx) => {
                     const fullName = entry.full_name || entry.name;
                     const isSelected = selectedItem && selectedItem === fullName;
                     const fill = isSelected
@@ -172,58 +220,54 @@ export default function ExecutiveBottomGrid({
         )}
       </div>
 
-      {/* Right: Top Performance Milestones Timeline */}
+      {/* Right: Key Performance Benchmarks Timeline */}
       <div className="bg-white card-20 border border-amber-200/80 p-4 sm:p-5 shadow-sm flex flex-col justify-between">
         <div className="flex items-center justify-between gap-2 mb-3">
-          <h4 className="text-sm font-bold text-[#0B3D2E]">{t("milestones_title")}</h4>
+          <h4 className="text-sm font-bold text-[#0B3D2E]">
+            {lang === "kn" ? "ಪ್ರಮುಖ ಕಾರ್ಯಕ್ಷಮತೆ ಮಾನದಂಡಗಳು" : "Key Performance Benchmarks"}
+          </h4>
           <span className="text-[10px] text-slate-400">
-            {lang === "kn" ? "ಫಿಲ್ಟರ್ ಮಾಡಲು ಕ್ಲಿಕ್ ಮಾಡಿ" : "Click milestone to filter"}
+            {lang === "kn" ? "ಫಿಲ್ಟರ್ ಮಾಡಲು ಕ್ಲಿಕ್ ಮಾಡಿ" : "Click item to filter"}
           </span>
         </div>
 
-        {milestones.length === 0 ? (
-          <p className="text-xs text-slate-400 text-center py-20">{t("upload_empty")}</p>
-        ) : (
-          <div className="relative py-6 overflow-x-auto">
-            {/* Horizontal connecting line */}
-            <div className="hidden sm:block absolute left-6 right-6 top-1/2 -translate-y-1/2 h-1 bg-[#E9F4EA] rounded-full" />
+        <div className="relative py-6 overflow-x-auto">
+          <div className="hidden sm:block absolute left-6 right-6 top-1/2 -translate-y-1/2 h-1 bg-[#E9F4EA] rounded-full" />
 
-            <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 relative z-10">
-              {milestones.map((m, idx) => {
-                const fullName = m.full_name || m.name;
-                const isSelected = selectedItem && selectedItem === fullName;
-                const isTop = idx % 2 === 0;
-                return (
-                  <button
-                    key={`${fullName}-${idx}`}
-                    type="button"
-                    onClick={() => onSelectItem && onSelectItem(selectedItem === fullName ? "" : fullName)}
-                    className={`flex flex-col items-center text-center p-2.5 rounded-xl border transition ${
-                      isSelected
-                        ? "bg-amber-50 border-amber-400 shadow-sm"
-                        : "bg-[#FFFDF7] border-amber-200/80 hover:border-[#0E5A3E]"
-                    } ${isTop ? "sm:-translate-y-2" : "sm:translate-y-2"}`}
+          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 relative z-10">
+            {benchmarks.map((b, idx) => {
+              const isSelected = b.filterName && selectedItem === b.filterName;
+              const isTop = idx % 2 === 0;
+              return (
+                <button
+                  key={b.num}
+                  type="button"
+                  onClick={() =>
+                    b.filterName && onSelectItem && onSelectItem(selectedItem === b.filterName ? "" : b.filterName)
+                  }
+                  className={`flex flex-col items-center text-center p-2.5 rounded-xl border transition ${
+                    isSelected
+                      ? "bg-amber-50 border-amber-400 shadow-sm"
+                      : "bg-[#FFFDF7] border-amber-200/80 hover:border-[#0E5A3E]"
+                  } ${isTop ? "sm:-translate-y-2" : "sm:translate-y-2"} ${!b.filterName ? "cursor-default" : "cursor-pointer"}`}
+                >
+                  <span
+                    className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full text-white mb-1.5 ${
+                      isSelected ? "bg-[#F59E0B]" : "bg-[#0E5A3E]"
+                    }`}
                   >
-                    <span
-                      className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full text-white mb-1.5 ${
-                        isSelected ? "bg-[#F59E0B]" : "bg-[#0E5A3E]"
-                      }`}
-                    >
-                      0{idx + 1}
-                    </span>
-                    <span className="text-[11px] font-bold text-[#0B3D2E] line-clamp-1" title={fullName}>
-                      {m.name}
-                    </span>
-                    <span className="text-xs font-extrabold text-[#147A55] mt-0.5">
-                      {formatMetricValue(m.value, activeMetric, 0)}
-                    </span>
-                    <span className="text-[10px] text-slate-500">{m.percent}%</span>
-                  </button>
-                );
-              })}
-            </div>
+                    {b.num}
+                  </span>
+                  <span className="text-[11px] font-bold text-[#0B3D2E] line-clamp-1">{b.title}</span>
+                  <span className="text-xs font-extrabold text-[#147A55] mt-0.5">{b.val}</span>
+                  <span className="text-[10px] text-slate-500 truncate max-w-full" title={b.sub}>
+                    {b.sub}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

@@ -23,9 +23,22 @@ let hasPlayedShellIntro = false;
 
 export default function Layout({ titleKey = "welcome_title", subKey = "welcome_sub", subText, children }) {
   const { pathname } = useLocation();
-  const { files, chats, dbConnected, toggleTheme, showToast, toasts, t } = useApp();
+  const { lang, files, chats, dbConnected, toggleTheme, showToast, toasts, t } = useApp();
   const { user } = useAuth();
   const ownerName = user?.user_metadata?.owner_name || user?.email || "Shopkeeper";
+  const firstName = user?.user_metadata?.owner_name
+    ? user.user_metadata.owner_name.trim().split(/\s+/)[0]
+    : user?.email
+      ? user.email.split("@")[0]
+      : "";
+  const headerTitle =
+    titleKey === "welcome_title"
+      ? firstName
+        ? lang === "kn"
+          ? `ಸ್ವಾಗತ, ${firstName}!`
+          : `Welcome back, ${firstName}!`
+        : t("welcome_title")
+      : t(titleKey);
   const shopSub = user?.user_metadata?.shop_name || t("user_role");
   const userAddress = user?.user_metadata?.address || "";
   const headerSub =
@@ -35,6 +48,52 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
       ? `${userAddress} • ${t(subKey)}`
       : t(subKey);
   const [animateShell] = useState(() => !hasPlayedShellIntro);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifRead, setNotifRead] = useState(false);
+
+  const notifications = React.useMemo(() => {
+    const items = [];
+    if (files.length > 0) {
+      const latest = files[0];
+      const top1 = latest?.summary_json?.top_items?.[0];
+      items.push({
+        id: "latest-file",
+        title: lang === "kn" ? `ಇತ್ತೀಚಿನ ಫೈಲ್: ${latest.filename}` : `Latest file: ${latest.filename}`,
+        sub:
+          lang === "kn"
+            ? `${latest.rows_count ?? latest.rows ?? 0} ದಾಖಲೆಗಳು ವಿಶ್ಲೇಷಣೆಗೆ ಸಿದ್ಧ`
+            : `${latest.rows_count ?? latest.rows ?? 0} rows ready for analytics`,
+      });
+      if (top1) {
+        items.push({
+          id: "top-item",
+          title: lang === "kn" ? `ಅಗ್ರ ವಸ್ತು: ${top1.full_name || top1.name}` : `Top driver: ${top1.full_name || top1.name}`,
+          sub:
+            lang === "kn"
+              ? `ಒಟ್ಟು ಮಾರಾಟದಲ್ಲಿ ${top1.percent}% ಪಾಲು`
+              : `Contributing ${top1.percent}% share`,
+        });
+      }
+    } else {
+      items.push({
+        id: "empty",
+        title: lang === "kn" ? "ಪ್ರಾರಂಭಿಸಲು ಫೈಲ್ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ" : "Upload your first Excel or Bill",
+        sub: lang === "kn" ? "ಅಥವಾ ಮಾದರಿ ಕಿರಾಣಿ ಶೀಟ್ ಪ್ರಯತ್ನಿಸಿ" : "Or try the 1-click Sample Kirana Sheet",
+      });
+    }
+    if (chats.length > 0) {
+      items.push({
+        id: "chats",
+        title: lang === "kn" ? `${chats.length} AI ಪ್ರಶ್ನೋತ್ತರಗಳು ಉಳಿಸಲಾಗಿದೆ` : `${chats.length} AI Q&A insights saved`,
+        sub: lang === "kn" ? "AI ಚಾಟ್‌ನಲ್ಲಿ ಇತಿಹಾಸ ನೋಡಿ" : "View recent answers in AI Chat",
+      });
+    }
+    return items;
+  }, [files, chats, lang]);
+
+  useEffect(() => {
+    setNotifRead(false);
+  }, [files.length, chats.length]);
 
   useEffect(() => {
     hasPlayedShellIntro = true;
@@ -182,22 +241,53 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
               <Store size={22} />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base sm:text-xl font-bold text-[#152920] leading-tight truncate">{t(titleKey)}</h2>
+              <h2 className="text-base sm:text-xl font-bold text-[#152920] leading-tight truncate">{headerTitle}</h2>
               <p className="text-xs sm:text-sm text-slate-600 truncate">{headerSub}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 relative">
             <LanguageToggle />
             <button
               type="button"
-              onClick={() => showToast("2 new insights ready! Upload a sheet or ask a question.")}
+              onClick={() => {
+                setNotifOpen((o) => !o);
+                setNotifRead(true);
+              }}
               title="Notifications"
               className="relative w-9 h-9 rounded-full bg-white border border-amber-200/80 shadow-sm flex items-center justify-center text-slate-700 hover:bg-amber-50 transition"
             >
               <Bell size={20} />
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">2</span>
+              {!notifRead && notifications.length > 0 ? (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                  {notifications.length}
+                </span>
+              ) : null}
             </button>
+            {notifOpen ? (
+              <div className="absolute right-0 top-11 w-72 sm:w-80 bg-white border border-amber-200 rounded-2xl shadow-xl p-3 z-50 space-y-2">
+                <div className="flex items-center justify-between border-b border-amber-100 pb-1.5">
+                  <span className="text-xs font-bold text-[#0B3D2E]">
+                    {lang === "kn" ? "ಸೂಚನೆಗಳು" : "Notifications"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setNotifOpen(false)}
+                    className="text-[11px] font-semibold text-slate-400 hover:text-[#0B3D2E]"
+                  >
+                    {lang === "kn" ? "ಮುಚ್ಚಿ" : "Close"}
+                  </button>
+                </div>
+                <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                  {notifications.map((n) => (
+                    <div key={n.id} className="rounded-xl bg-[#FFFDF7] border border-amber-100 p-2.5">
+                      <p className="text-xs font-bold text-[#0B3D2E] truncate">{n.title}</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">{n.sub}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             <button
               type="button"
               onClick={toggleTheme}
@@ -246,7 +336,7 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
             <Link to="/profile" className={mobCls("/profile")}>
               <img
                 src="/assets/shopkeeper.png"
-                alt="Anil Kumar"
+                alt={ownerName}
                 className={`w-6 h-6 rounded-full object-cover object-top border ${
                   isActive("/profile") ? "border-[#0E5A3E] ring-2 ring-[#0E5A3E]/30" : "border-amber-300"
                 }`}

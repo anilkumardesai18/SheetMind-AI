@@ -8,6 +8,7 @@ import ExecutiveBottomGrid from "./ExecutiveBottomGrid";
 
 export default function Charts({
   summary,
+  lowItems = [],
   rows = [],
   rowsCount = 0,
   metricStats = null,
@@ -181,10 +182,13 @@ export default function Charts({
         onExplainCard={handleExplainCard}
       />
 
-      {/* Bottom Row: Tracked Bar Chart / Leaderboard (Left) & Milestones Timeline (Right) */}
+      {/* Bottom Row: Slow-Moving Items Bar Chart / Leaderboard (Left) & Key Benchmarks Timeline (Right) */}
       <ExecutiveBottomGrid
         items={items}
+        lowItems={lowItems.slice(0, topN)}
         trendData={trendData}
+        metricStats={metricStats}
+        rowsCount={rowsCount}
         activeMetric={activeMetric}
         viewMode={viewMode}
         selectedItem={selectedItem}

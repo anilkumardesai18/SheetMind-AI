@@ -977,6 +977,7 @@ def get_file_details(
             }
 
     top_items: list[dict[str, Any]] = []
+    low_items: list[dict[str, Any]] = []
     trend: list[float] = []
     if active_metric:
         series = pd.to_numeric(df[active_metric], errors="coerce").dropna()
@@ -990,18 +991,32 @@ def get_file_details(
                     break
 
         if active_category:
-            grouped = (
+            full_grouped = (
                 df.groupby(active_category, dropna=True)[active_metric]
                 .agg(["sum", "count"])
                 .sort_values(by="sum", ascending=False)
-                .head(10)
             )
-            denom = float(series.sum()) if float(series.sum()) > 0 else float(grouped["sum"].sum())
-            for k, row_data in grouped.iterrows():
+            denom = float(series.sum()) if float(series.sum()) > 0 else float(full_grouped["sum"].sum())
+            for k, row_data in full_grouped.head(10).iterrows():
                 val = float(row_data["sum"])
                 cnt = int(row_data["count"])
                 pct = round((val / denom) * 100, 1) if denom > 0 else 0.0
                 top_items.append(
+                    {
+                        "name": shorten_category_label(k, max_len=20),
+                        "full_name": str(k),
+                        "value": round(val, 2),
+                        "percent": pct,
+                        "count": cnt,
+                    }
+                )
+            # Lowest performing / slow-moving items (ascending order)
+            low_grouped = full_grouped.sort_values(by="sum", ascending=True).head(8)
+            for k, row_data in low_grouped.iterrows():
+                val = float(row_data["sum"])
+                cnt = int(row_data["count"])
+                pct = round((val / denom) * 100, 1) if denom > 0 else 0.0
+                low_items.append(
                     {
                         "name": shorten_category_label(k, max_len=20),
                         "full_name": str(k),
@@ -1027,6 +1042,7 @@ def get_file_details(
         "active_category": active_category,
         "numeric_totals": numeric_totals,
         "top_items": top_items,
+        "low_items": low_items,
         "trend": trend,
         "rows": preview_rows,
     }

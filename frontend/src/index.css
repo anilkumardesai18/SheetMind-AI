@@ -33,8 +33,21 @@ html.dark .text-slate-700 {
 }
 
 html.dark .text-\[\#0B3D2E\],
-html.dark .text-\[\#152920\] {
+html.dark .text-\[\#152920\],
+html.dark .text-\[\#18382B\],
+html.dark .text-\[\#1E1B4B\] {
   color: #A7F3D0 !important;
+}
+
+html.dark .text-slate-800,
+html.dark .text-slate-400 {
+  color: #CBD5E1 !important;
+}
+
+html.dark .kirana-bg,
+html.dark .unlock-bg {
+  background: linear-gradient(135deg, #132A22 0%, #0F231C 100%) !important;
+  border-color: #1E4638 !important;
 }
 
 html.dark input,
@@ -50,6 +63,10 @@ html.dark select {
 
 .kirana-bg {
   background: linear-gradient(135deg, #FAF0D7 0%, #FFF6DF 60%, #F3E5C3 100%);
+}
+
+.unlock-bg {
+  background: linear-gradient(135deg, #F5F2FF 0%, #EAE4FF 100%);
 }
 
 /* Hover micro-interactions */
@@ -197,5 +214,47 @@ html.dark select {
 
   .sm-fab-spring {
     animation: smFabSpring 300ms cubic-bezier(0.34, 1.56, 0.64, 1) 750ms both;
+  }
+
+  @keyframes smMascotPop {
+    0% {
+      opacity: 0;
+      transform: translateY(16px) scale(0.75);
+    }
+    70% {
+      opacity: 1;
+      transform: translateY(-4px) scale(1.04);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes smWaveHand {
+    0%, 100% { transform: rotate(0deg); }
+    20% { transform: rotate(22deg); }
+    40% { transform: rotate(-14deg); }
+    60% { transform: rotate(20deg); }
+    80% { transform: rotate(-8deg); }
+  }
+
+  @keyframes smCloudFloat {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-4px); }
+  }
+
+  .sm-mascot-pop {
+    animation: smMascotPop 480ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  .sm-wave-hand {
+    display: inline-block;
+    transform-origin: 70% 70%;
+    animation: smWaveHand 1.4s ease-in-out infinite;
+  }
+
+  .sm-cloud-float {
+    animation: smCloudFloat 2.8s ease-in-out infinite;
   }
 }

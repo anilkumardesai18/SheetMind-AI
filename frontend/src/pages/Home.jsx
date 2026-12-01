@@ -277,51 +277,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ASK CARD */}
-      <section
-        className="sm-card-reveal sm-hover-lift bg-white card-20 border border-amber-200/80 shadow-sm p-4 sm:p-5 space-y-3"
-        style={{ animationDelay: "380ms" }}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-full bg-[#E9F4EA] border border-emerald-200 flex items-center justify-center text-[#0E5A3E] shrink-0">
-              <Sparkles size={20} />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-[#152920]">{t("ask_title")}</h3>
-              <p className="text-xs text-slate-500">{t("ask_sub")}</p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => openAiChat()}
-            className="sm-btn-pop inline-flex items-center gap-2 bg-[#0E5A3E] hover:bg-[#0B3D2E] text-white text-xs sm:text-sm font-semibold px-5 py-2.5 rounded-xl shadow-sm transition active:scale-95"
-            style={{ animationDelay: "660ms" }}
-          >
-            <span>{t("ask_open_btn")}</span>
-            <span>-&gt;</span>
-          </button>
-        </div>
-
-        <div className="space-y-2">
-          <span className="text-xs font-medium text-slate-500 block">{t("try_examples")}</span>
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
-            {PILLS.map((pill, idx) => (
-              <button
-                key={pill}
-                type="button"
-                onClick={() => openAiChat(pill)}
-                className="sm-fade-up text-[11px] sm:text-xs bg-[#FFF8E7] hover:bg-[#E9F4EA] text-slate-700 hover:text-[#0B3D2E] px-3 py-1.5 rounded-full border border-amber-200/80 truncate transition"
-                style={{ animationDelay: `${460 + idx * 50}ms` }}
-              >
-                {pill}
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* BOTTOM STATS / EMPTY STATE */}
       {!hasInsights ? (
         <section className="bg-white card-20 border border-dashed border-amber-300 p-8 sm:p-12 text-center space-y-3.5 shadow-sm">
@@ -434,11 +389,8 @@ export default function Home() {
           </div>
 
           <div
-            className="sm-card-reveal sm-hover-lift card-20 border border-indigo-200/80 shadow-sm p-5 flex flex-col justify-between"
-            style={{
-              background: "linear-gradient(135deg, #F5F2FF 0%, #EAE4FF 100%)",
-              animationDelay: "640ms",
-            }}
+            className="sm-card-reveal sm-hover-lift unlock-bg card-20 border border-indigo-200/80 shadow-sm p-5 flex flex-col justify-between"
+            style={{ animationDelay: "640ms" }}
           >
             <div>
               <h4 className="text-sm sm:text-base font-bold text-[#1E1B4B]">{t("unlock_title")}</h4>

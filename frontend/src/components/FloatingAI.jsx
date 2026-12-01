@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { MessageCircle, Mic, SendHorizontal, Sparkles, Square, Volume2, X } from "lucide-react";
+import { AudioLines, MessageCircle, Mic, SendHorizontal, Sparkles, Square, Volume2, X } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { speakText, stopSpeaking } from "../utils/formatters";
 import MicPopup from "./MicPopup";
+import LiveVoiceModal from "./LiveVoiceModal";
 
 const EXAMPLE_PILLS = [
   "ಈ ತಿಂಗಳ ಒಟ್ಟು ಮಾರಾಟ ಎಷ್ಟು?",
@@ -17,34 +19,35 @@ export default function FloatingAI() {
   const [messages, setMessages] = useState([]);
   const [sending, setSending] = useState(false);
   const [micOpen, setMicOpen] = useState(false);
+  const [liveOpen, setLiveOpen] = useState(false);
+  const [showMascot, setShowMascot] = useState(true);
   const [speakingIdx, setSpeakingIdx] = useState(null);
   const bodyRef = useRef(null);
 
+  useEffect(() => {
+    if (!showMascot) return undefined;
+    const timer = setTimeout(() => setShowMascot(false), 9500);
+    return () => clearTimeout(timer);
+  }, [showMascot]);
+
   const stopSpeech = () => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopSpeaking();
     setSpeakingIdx(null);
   };
 
   const speakAnswer = (text, idx) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      showToast("Voice playback is not supported in this browser", true);
-      return;
-    }
     if (speakingIdx === idx) {
       stopSpeech();
       return;
     }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    const hasKannada = /[\u0C80-\u0CFF]/.test(text);
-    utterance.lang = hasKannada ? "kn-IN" : "en-IN";
-    utterance.rate = 0.96;
-    utterance.onend = () => setSpeakingIdx(null);
-    utterance.onerror = () => setSpeakingIdx(null);
     setSpeakingIdx(idx);
-    window.speechSynthesis.speak(utterance);
+    speakText(text, {
+      onEnd: () => setSpeakingIdx(null),
+      onError: (msg) => {
+        setSpeakingIdx(null);
+        showToast(msg, true);
+      },
+    });
   };
 
   useEffect(() => {
@@ -106,9 +109,67 @@ export default function FloatingAI() {
 
   return (
     <>
+      {/* Animated Pop-up Mascot + Waving Cloud */}
+      {!aiOpen && !liveOpen && showMascot ? (
+        <div className="sm-mascot-pop fixed bottom-[170px] right-4 md:bottom-24 md:right-6 z-[999] flex items-end gap-2 max-w-[260px]">
+          <div
+            onClick={() => {
+              setShowMascot(false);
+              setAiOpen(true);
+            }}
+            role="button"
+            tabIndex={0}
+            className="sm-cloud-float cursor-pointer bg-white border-2 border-amber-300 rounded-2xl rounded-br-sm px-3.5 py-2.5 shadow-xl relative"
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowMascot(false);
+              }}
+              aria-label="Dismiss greeting"
+              className="absolute -top-2 -left-2 w-5 h-5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shadow text-[10px]"
+            >
+              <X size={11} />
+            </button>
+            <p className="text-xs font-bold text-[#0B3D2E] leading-snug">
+              <span className="sm-wave-hand mr-1">👋</span>
+              {t("mascot_greeting")}
+            </p>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowMascot(false);
+                setLiveOpen(true);
+              }}
+              className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#E9F4EA] text-[#0E5A3E] border border-emerald-200 hover:bg-emerald-100 transition"
+            >
+              <AudioLines size={11} />
+              <span>{t("live_voice")}</span>
+            </button>
+          </div>
+          <img
+            src="/assets/ai-assistant.png"
+            alt="SheetMind AI Mascot"
+            onClick={() => {
+              setShowMascot(false);
+              setAiOpen(true);
+            }}
+            className="w-12 h-12 rounded-full object-cover border-2 border-[#0E5A3E] shadow-lg cursor-pointer shrink-0 bg-[#FFF8E7]"
+          />
+        </div>
+      ) : null}
+
       <button
         type="button"
-        onClick={() => setAiOpen(!aiOpen)}
+        onMouseEnter={() => {
+          if (!aiOpen && !liveOpen) setShowMascot(true);
+        }}
+        onClick={() => {
+          setShowMascot(false);
+          setAiOpen(!aiOpen);
+        }}
         aria-label="Open SheetMind-AI Chat"
         className="sm-fab-spring fixed bottom-[100px] right-4 md:bottom-6 md:right-6 z-[999] w-[60px] h-[60px] rounded-full bg-[#0E5A3E] hover:bg-[#0B3D2E] text-white shadow-[0_10px_25px_rgba(11,61,46,0.35)] flex items-center justify-center active:scale-95 transition-transform"
       >
@@ -124,14 +185,27 @@ export default function FloatingAI() {
                 <Sparkles size={18} className="text-emerald-300 shrink-0" />
                 <span className="text-xs sm:text-sm font-bold truncate">{t("ask_popup_header")}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setAiOpen(false)}
-                className="text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/10"
-                aria-label="Close chat"
-              >
-                <X size={18} />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAiOpen(false);
+                    setLiveOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-100 border border-emerald-400/30 transition"
+                >
+                  <AudioLines size={13} />
+                  <span>{t("live_voice")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAiOpen(false)}
+                  className="text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/10"
+                  aria-label="Close chat"
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
 
             <div className="bg-[#FFF8E7] px-4 py-1.5 border-b border-amber-200/80 flex items-center justify-between text-[11px] text-[#0B3D2E] shrink-0">
@@ -252,6 +326,19 @@ export default function FloatingAI() {
           </section>
         </>
       ) : null}
+
+      <LiveVoiceModal
+        open={liveOpen}
+        onClose={() => setLiveOpen(false)}
+        onExchange={(q, res) => {
+          const langTag = res.language === "kn" ? "Answered in Kannada" : "Answered in English";
+          setMessages((prev) => [
+            ...prev,
+            { role: "user", text: q },
+            { role: "assistant", text: res.answer, meta: `${langTag} • ${res.elapsed_seconds}s` },
+          ]);
+        }}
+      />
     </>
   );
 }

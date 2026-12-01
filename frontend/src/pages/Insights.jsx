@@ -411,6 +411,7 @@ export default function Insights() {
 
           <Charts
             summary={mergedSummary}
+            lowItems={details?.low_items || []}
             rows={details?.rows || []}
             rowsCount={rowsCount}
             metricStats={metricStats}
