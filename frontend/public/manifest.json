@@ -10,15 +10,10 @@
   "theme_color": "#0B3D2E",
   "icons": [
     {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/assets/logo.png",
+      "sizes": "256x256",
+      "type": "image/png",
       "purpose": "any maskable"
-    },
-    {
-      "src": "/assets/shopkeeper.png",
-      "sizes": "512x512",
-      "type": "image/png"
     }
   ],
   "shortcuts": [

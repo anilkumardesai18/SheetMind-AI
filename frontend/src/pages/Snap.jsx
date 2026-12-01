@@ -296,7 +296,7 @@ export default function Snap() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setItems((prev) => [...prev, { item_name: "", qty: 1, price: 0, total: 0 }])}
+                  onClick={() => setItems((prev) => [...prev, { month: "", item_name: "", qty: 1, price: 0, total: 0 }])}
                   className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#E9F4EA] border border-emerald-200 text-[#0E5A3E]"
                 >
                   + Add Item
@@ -308,6 +308,7 @@ export default function Snap() {
               <table className="min-w-full text-xs text-left">
                 <thead className="bg-[#FFF8E7] text-[#0B3D2E]">
                   <tr>
+                    <th className="px-3 py-2.5 font-semibold border-b border-amber-200 w-28">{headerLang === "kn" ? "ತಿಂಗಳು / ದಿನಾಂಕ" : "Month / Date"}</th>
                     <th className="px-3 py-2.5 font-semibold border-b border-amber-200">{headerLang === "kn" ? "ವಸ್ತು" : "Item Name"}</th>
                     <th className="px-3 py-2.5 font-semibold border-b border-amber-200 w-32 text-center">{headerLang === "kn" ? "ಪ್ರಮಾಣ" : "Qty"}</th>
                     <th className="px-3 py-2.5 font-semibold border-b border-amber-200 w-28">{headerLang === "kn" ? "ಬೆಲೆ" : "Price"}</th>
@@ -318,6 +319,15 @@ export default function Snap() {
                 <tbody className="divide-y divide-slate-100">
                   {items.map((row, idx) => (
                     <tr key={idx}>
+                      <td className="p-1.5">
+                        <input
+                          type="text"
+                          value={row.month || ""}
+                          onChange={(e) => updateRow(idx, "month", e.target.value)}
+                          placeholder="Month / Date"
+                          className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+                        />
+                      </td>
                       <td className="p-1.5">
                         <input
                           type="text"

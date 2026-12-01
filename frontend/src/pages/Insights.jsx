@@ -25,7 +25,7 @@ import { formatMetricValue, isCurrencyMetric } from "../utils/formatters";
 
 export default function Insights() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { activeFileId, setActiveFileId, setActiveSheetName, showToast, t, shopName } = useApp();
+  const { activeFileId, setActiveFileId, setActiveSheetName, showToast, lang, t, shopName } = useApp();
   const { accessToken } = useAuth();
   const { files, refetch, deleteFile } = useFiles();
 
@@ -149,6 +149,7 @@ export default function Insights() {
       metric_name: activeMetric,
       top_items: details?.top_items?.length ? details.top_items : fallbackSummary?.top_items || [],
       trend: details?.trend?.length ? details.trend : fallbackSummary?.trend || [],
+      trend_labels: details?.trend_labels?.length ? details.trend_labels : [],
     };
   }, [details, fallbackSummary, totalSales, activeMetric]);
 
@@ -180,6 +181,7 @@ export default function Insights() {
         ...(activeMetric ? { metric: activeMetric } : {}),
         ...(details?.active_sheet ? { sheet: details.active_sheet } : {}),
         ...(shopName ? { shop_name: shopName } : {}),
+        lang: lang || "en",
       }).toString();
       const res = await fetch(`${API_URL}/files/${encodeURIComponent(selectedId)}/report.pdf?${qs}`, {
         headers: { Authorization: `Bearer ${accessToken}` },

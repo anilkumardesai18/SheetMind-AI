@@ -1000,9 +1000,27 @@ def get_file_details(
     top_items: list[dict[str, Any]] = []
     low_items: list[dict[str, Any]] = []
     trend: list[float] = []
+    trend_labels: list[str] = []
     if active_metric:
         series = pd.to_numeric(df[active_metric], errors="coerce").dropna()
-        if len(series) > 0:
+        month_col = next(
+            (c for c in cat_cols if any(k in c.lower() for k in ("month", "date", "period", "week"))),
+            None,
+        )
+        if month_col and df[month_col].dropna().nunique() >= 2:
+            # Preserve original order of months/dates as they appear in the sheet
+            m_grouped = (
+                df.assign(_m=df[month_col].astype(str).str.strip())
+                .loc[lambda d: (d["_m"] != "") & (d["_m"].str.lower() != "nan")]
+                .groupby("_m", sort=False)[active_metric]
+                .sum()
+            )
+            if len(m_grouped) >= 2:
+                for mk, mv in list(m_grouped.items())[:12]:
+                    trend_labels.append(shorten_category_label(mk, max_len=14))
+                    trend.append(round(float(mv), 2))
+
+        if not trend and len(series) > 0:
             n_buckets = min(12, len(series))
             step = max(1, len(series) // n_buckets)
             for idx in range(0, len(series), step):
@@ -1065,6 +1083,7 @@ def get_file_details(
         "top_items": top_items,
         "low_items": low_items,
         "trend": trend,
+        "trend_labels": trend_labels,
         "rows": preview_rows,
     }
 
@@ -1075,6 +1094,7 @@ def download_pdf_report(
     metric: str | None = None,
     sheet: str | None = None,
     shop_name: str = "SheetMind-AI Shop",
+    lang: str = "en",
     user_id: str = Depends(get_current_user),
 ) -> Response:
     """Generate and stream a real executive PDF report using ReportLab."""
@@ -1095,6 +1115,7 @@ def download_pdf_report(
         numeric_totals=details.get("numeric_totals") or {},
         top_items=details.get("top_items") or [],
         low_items=details.get("low_items") or [],
+        bilingual=(lang == "kn" or True),
     )
     pdf_name = f"{Path(safe_name).stem}_report.pdf"
     return Response(
@@ -1139,16 +1160,20 @@ async def photo_to_excel(
         raise HTTPException(status_code=400, detail="Uploaded image is empty.")
 
     vision_prompt = """You are an OCR assistant for Indian shopkeepers.
-Read this photo of a handwritten or printed bill / khata register (it may be in English, Kannada / ಕನ್ನಡ, or mixed).
-Extract every line item into a JSON object with a "rows" array.
+Read this photo of a handwritten, printed, or multi-month bill / khata register (English, Kannada / ಕನ್ನಡ, or mixed).
+Extract EVERY individual line item into a JSON object with a "rows" array.
+CRITICAL RULES:
+1. If the image has multiple months, dates, or sections (e.g. July, August, September, October), set "Month" on EVERY row to its section/month name (e.g. "July", "August", "2026-11-01").
+2. Do NOT include section totals or grand totals (like "Total 1,505.00" or "4 Months Total Spend") as item rows.
+3. If the bill's Price/Amount column already shows the line total for Qty (e.g. Qty=2, Price=90.00), set "Total" to that line amount (90.00) rather than multiplying again.
 Each row MUST have these keys:
-- "Item Name": item/product name (keep Kannada text if written in Kannada, or English if in English)
+- "Item Name": item/product name
 - "Qty": numeric quantity (default 1 if not shown)
-- "Price": numeric unit price (number only, no currency symbol)
-- "Total": numeric line total (Qty * Price if not explicitly shown)
-- "Date": date string if visible, or "" if not shown
+- "Price": numeric price/amount shown (number only, no currency symbol)
+- "Total": numeric line total
+- "Month": month or date string if visible, or "" if not shown
 
-Return ONLY valid JSON: {"rows": [{"Item Name": "...", "Qty": 1, "Price": 100, "Total": 100, "Date": ""}]}
+Return ONLY valid JSON: {"rows": [{"Item Name": "...", "Qty": 1, "Price": 100, "Total": 100, "Month": "July"}]}
 """
 
     genai.configure(api_key=api_key, transport="rest")
@@ -1195,21 +1220,23 @@ Return ONLY valid JSON: {"rows": [{"Item Name": "...", "Qty": 1, "Price": 100, "
     for row in raw_rows:
         if not isinstance(row, dict):
             continue
+        item_name = str(row.get("Item Name") or row.get("item_name") or row.get("Item") or "").strip()
+        if not item_name or item_name.lower().startswith(("total", "grand total", "subtotal", "4 months total", "monthly average")):
+            continue
         qty = pd.to_numeric(row.get("Qty", row.get("qty", 1)), errors="coerce")
         qty_val = float(qty) if pd.notna(qty) else 1.0
         price = pd.to_numeric(row.get("Price", row.get("price", 0)), errors="coerce")
         price_val = float(price) if pd.notna(price) else 0.0
-        total = pd.to_numeric(row.get("Total", row.get("total", qty_val * price_val)), errors="coerce")
+        total = pd.to_numeric(row.get("Total", row.get("total", price_val if price_val else qty_val * price_val)), errors="coerce")
         total_val = float(total) if pd.notna(total) else round(qty_val * price_val, 2)
-        item_name = str(row.get("Item Name") or row.get("item_name") or row.get("Item") or "").strip()
-        if not item_name:
-            continue
+        month_val = str(row.get("Month") or row.get("month") or row.get("Date") or row.get("date") or "").strip()
         normalized_items.append(
             {
                 "item_name": item_name,
                 "qty": qty_val,
                 "price": price_val,
                 "total": total_val,
+                "month": month_val,
             }
         )
 
@@ -1225,6 +1252,7 @@ class OcrItem(BaseModel):
     qty: float = Field(default=1, ge=0)
     price: float = Field(default=0, ge=0)
     total: float | None = None
+    month: str = ""
 
 
 class SaveOcrExcelRequest(BaseModel):
@@ -1239,16 +1267,19 @@ def save_ocr_excel(
     user_id: str = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Create .xlsx from edited OCR items (or append to an existing file), upload to Storage, and save metadata."""
-    rows = [
-        {
-            "Item Name": it.item_name.strip(),
-            "Qty": float(it.qty),
-            "Price": float(it.price),
-            "Total": float(it.total) if it.total is not None else round(float(it.qty) * float(it.price), 2),
-        }
-        for it in payload.items
-        if it.item_name.strip()
-    ]
+    has_months = any((it.month or "").strip() for it in payload.items)
+    rows = []
+    for it in payload.items:
+        if not it.item_name.strip():
+            continue
+        row_dict: dict[str, Any] = {}
+        if has_months:
+            row_dict["Month"] = (it.month or "").strip()
+        row_dict["Item Name"] = it.item_name.strip()
+        row_dict["Qty"] = float(it.qty)
+        row_dict["Price"] = float(it.price)
+        row_dict["Total"] = float(it.total) if it.total is not None else round(float(it.qty) * float(it.price), 2)
+        rows.append(row_dict)
     if not rows:
         raise HTTPException(status_code=400, detail="At least one item with a name is required.")
 
@@ -1551,7 +1582,7 @@ def generate_tts_audio(
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with urllib.request.urlopen(req, timeout=6) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             inline = data["candidates"][0]["content"]["parts"][0]["inlineData"]
             raw_bytes = base64.b64decode(inline["data"])
@@ -1634,13 +1665,13 @@ def explain_analytics_card(
             f"{lang_rule} Mention the key numbers, item names, and give 1 practical shopkeeper tip.\n"
             f'Return ONLY JSON: {{"explanation": "..."}}'
         )
-        for model_name in ("gemini-2.5-flash", "gemini-3.1-flash-lite"):
+        for model_name in ("gemini-2.5-flash",):
             try:
                 model = genai.GenerativeModel(
                     model_name,
                     generation_config={"response_mime_type": "application/json"},
                 )
-                resp = model.generate_content(prompt, request_options={"timeout": 15})
+                resp = model.generate_content(prompt, request_options={"timeout": 5})
                 parsed = parse_gemini_json(resp.text)
                 explanation = str(parsed.get("explanation") or "").strip()
                 if explanation:

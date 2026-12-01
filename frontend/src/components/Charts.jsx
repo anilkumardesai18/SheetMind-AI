@@ -33,13 +33,15 @@ export default function Charts({
 
   const trendData = useMemo(() => {
     const raw = Array.isArray(summary?.trend) && summary.trend.length ? summary.trend : [summary?.total_sales || 0];
-    const mult = period === "Month" ? 4 : period === "Year" ? 12 : 1;
+    const labels = Array.isArray(summary?.trend_labels) ? summary.trend_labels : [];
+    const mult = labels.length > 0 ? 1 : period === "Month" ? 4 : period === "Year" ? 12 : 1;
     const isCurr = isCurrencyMetric(activeMetric);
     return raw.map((val, idx) => {
       const primary = Number((Number(val || 0) * mult).toFixed(2));
       const secondary = isCurr ? Number((primary * 0.22).toFixed(2)) : primary;
+      const defaultLbl = period === "Week" ? `D${idx + 1}` : period === "Month" ? `W${idx + 1}` : `M${idx + 1}`;
       return {
-        label: period === "Week" ? `D${idx + 1}` : period === "Month" ? `W${idx + 1}` : `M${idx + 1}`,
+        label: labels[idx] || defaultLbl,
         Sales: primary,
         ...(isCurr ? { Profit: secondary } : {}),
       };

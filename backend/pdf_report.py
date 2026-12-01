@@ -90,6 +90,7 @@ def generate_pdf_report(
     numeric_totals: dict[str, dict[str, float]],
     top_items: list[dict[str, Any]],
     low_items: list[dict[str, Any]] | None = None,
+    bilingual: bool = True,
 ) -> bytes:
     """Build a multi-section executive PDF analytics report with vector graphs, top/least tables, and AI overview."""
     buf = BytesIO()
@@ -144,7 +145,7 @@ def generate_pdf_report(
     # Header Banner
     banner = Table(
         [
-            [Paragraph("SheetMind-AI Executive Analytics Report", title_style)],
+            [Paragraph("SheetMind-AI Executive Analytics Report (Vyapara Varadi)", title_style)],
             [Paragraph(f"Shop: {_safe_text(shop_name, 50)}  |  File: {_safe_text(filename, 45)}  |  Generated: {now_str}", sub_style)],
         ],
         colWidths=[178 * mm],
@@ -177,10 +178,10 @@ def generate_pdf_report(
     kpi_table = Table(
         [
             [
-                f"Total ({_safe_text(active_metric or 'Metric', 18)})",
-                "Average / Record",
+                f"Total / Ottu ({_safe_text(active_metric or 'Metric', 14)})",
+                "Average / Sarasari",
                 "Peak / Lowest",
-                "Top Performer",
+                "Top Item / Agra Vastu",
             ],
             [
                 _fmt_metric(total_val, is_curr, 2),
@@ -237,7 +238,7 @@ def generate_pdf_report(
             ]
         )
     )
-    elements.append(Paragraph("AI Business Overview & Suggestions", section_style))
+    elements.append(Paragraph("AI Business Overview & Suggestions (English + Kannada Summary)", section_style))
     elements.append(ai_box)
     elements.append(Spacer(1, 8))
 
@@ -262,7 +263,7 @@ def generate_pdf_report(
 
     # Top Items Table
     if top_items:
-        elements.append(Paragraph(f"Top Performing Items ({_safe_text(active_metric or 'Value', 24)})", section_style))
+        elements.append(Paragraph(f"Top Selling Items / Hechhu Maratavada Vastugalu ({_safe_text(active_metric or 'Value', 20)})", section_style))
         item_rows = [["#", "Item / Category", "Value", "Share", "Records"]]
         for idx, it in enumerate(top_items[:10], start=1):
             item_rows.append(
@@ -295,7 +296,7 @@ def generate_pdf_report(
 
     # Least Selling Table
     if low_items:
-        elements.append(Paragraph(f"Least Selling / Slow-Moving Items ({_safe_text(active_metric or 'Value', 24)})", section_style))
+        elements.append(Paragraph(f"Least Selling Items / Kadime Maratavada Vastugalu ({_safe_text(active_metric or 'Value', 20)})", section_style))
         low_rows = [["#", "Item / Category", "Value", "Share", "Records"]]
         for idx, it in enumerate(low_items[:8], start=1):
             low_rows.append(

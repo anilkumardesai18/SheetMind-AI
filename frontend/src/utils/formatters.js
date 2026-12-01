@@ -145,8 +145,11 @@ export function speakText(text, { langHint, onEnd, onError } = {}) {
 
   if (_ttsApiUrl && _ttsToken) {
     const langCode = targetLang.toLowerCase().startsWith("kn") ? "kn" : "en";
+    const controller = new AbortController();
+    const ttsTimer = setTimeout(() => controller.abort(), 4500);
     fetch(`${_ttsApiUrl}/tts`, {
       method: "POST",
+      signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${_ttsToken}`,
@@ -158,6 +161,7 @@ export function speakText(text, { langHint, onEnd, onError } = {}) {
       }),
     })
       .then((res) => {
+        clearTimeout(ttsTimer);
         if (!res.ok) throw new Error("Gemini TTS unavailable");
         return res.blob();
       })
