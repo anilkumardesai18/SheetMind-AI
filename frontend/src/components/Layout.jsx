@@ -300,6 +300,9 @@ export default function Layout({ titleKey = "welcome_title", subKey = "welcome_s
 
         <main className="flex-1 px-3 sm:px-7 py-3 space-y-5 max-w-[1320px] w-full mx-auto pb-[100px] md:pb-6">
           {children}
+          <footer className="relative z-10 pt-2 pb-1 text-center text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            SheetMind-AI • Built by Anil Kumar Desai
+          </footer>
         </main>
       </div>
 

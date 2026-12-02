@@ -1,5 +1,6 @@
 # SheetMind-AI
-> **Bilingual (English & Kannada) AI Spreadsheet, Bill OCR & Analytics Platform for Shopkeepers**
+> **Bilingual (English & Kannada) AI Spreadsheet, Bill OCR & Analytics Platform for Shopkeepers**  
+> **Built by Anil Kumar Desai**
 
 [![Status](https://img.shields.io/badge/Status-Production%20Ready-brightgreen)](https://github.com/anilkumardesai18/SheetMind-AI)
 [![Stack](https://img.shields.io/badge/Stack-React%20%2B%20FastAPI%20%2B%20Supabase%20%2B%20Gemini-0E5A3E)](https://github.com/anilkumardesai18/SheetMind-AI)
@@ -187,4 +188,4 @@ This project is licensed under the MIT License.
 ---
 
 ## Acknowledgements
-Built as an individual MVP submission for CloudCosmos Technologies LLP using open-source Python and React ecosystems.
+Built by **Anil Kumar Desai** as an individual MVP submission for CloudCosmos Technologies LLP using open-source Python and React ecosystems.
