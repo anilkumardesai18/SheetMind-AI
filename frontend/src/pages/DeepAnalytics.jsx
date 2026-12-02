@@ -90,6 +90,7 @@ export default function DeepAnalytics() {
   const [details, setDetails] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [retryTick, setRetryTick] = useState(0);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [pdfLangModalOpen, setPdfLangModalOpen] = useState(false);
 
@@ -106,33 +107,63 @@ export default function DeepAnalytics() {
     setLoading(true);
     setError("");
     const sheetQuery = paramSheet ? `?sheet=${encodeURIComponent(paramSheet)}` : "";
-    fetch(`${API_URL}/files/${activeFileId}/details${sheetQuery}`, {
-      headers: { Authorization: `Bearer ${session.access_token}` },
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.detail || `Failed (${res.status})`);
+    const url = `${API_URL}/files/${encodeURIComponent(activeFileId)}/details${sheetQuery}`;
+
+    const loadDetails = async () => {
+      let lastErr = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (cancelled) return;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 25000);
+        try {
+          const res = await fetch(url, {
+            headers: { Authorization: `Bearer ${session.access_token}` },
+            signal: controller.signal,
+          });
+          clearTimeout(timer);
+          if (!res.ok) {
+            const body = await res.json().catch(() => ({}));
+            const err = new Error(body.detail || `Failed (${res.status})`);
+            if (res.status >= 502 && res.status <= 504 && attempt < 2) {
+              lastErr = err;
+              await new Promise((r) => setTimeout(r, 2500));
+              continue;
+            }
+            throw err;
+          }
+          const data = await res.json();
+          if (!cancelled) {
+            setDetails(data);
+            setPeriodFilter("ALL");
+            setSelectedItemName("");
+          }
+          return;
+        } catch (err) {
+          clearTimeout(timer);
+          lastErr = err;
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 2500));
+            continue;
+          }
         }
-        return res.json();
-      })
-      .then((data) => {
-        if (!cancelled) {
-          setDetails(data);
-          setPeriodFilter("ALL");
-          setSelectedItemName("");
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err.message || "Failed to load file details");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+      }
+      if (!cancelled && lastErr) {
+        setError(
+          lastErr.name === "AbortError"
+            ? "Server is waking up (timeout). Please click Retry."
+            : lastErr.message || "Failed to load file details"
+        );
+      }
+    };
+
+    loadDetails().finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+
     return () => {
       cancelled = true;
     };
-  }, [activeFileId, paramSheet, session?.access_token]);
+  }, [activeFileId, paramSheet, session?.access_token, retryTick]);
 
   // Detect semantic columns from real dataset
   const schema = useMemo(() => {
@@ -640,8 +671,15 @@ export default function DeepAnalytics() {
           </p>
         </section>
       ) : error ? (
-        <section className="bg-white card-20 border border-red-200 p-6 text-center space-y-2">
+        <section className="bg-white card-20 border border-red-200 p-6 text-center space-y-3">
           <p className="text-sm font-semibold text-red-600">{error}</p>
+          <button
+            type="button"
+            onClick={() => setRetryTick((x) => x + 1)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B3D2E] text-white text-xs font-semibold hover:bg-[#0E5A3E] transition-colors"
+          >
+            {lang === "kn" ? "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ" : "Retry"}
+          </button>
         </section>
       ) : !analytics ? (
         <section className="bg-white card-20 border border-amber-200/80 p-8 text-center space-y-3">

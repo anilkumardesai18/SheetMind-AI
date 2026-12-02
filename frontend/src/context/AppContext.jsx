@@ -85,15 +85,30 @@ export function AppProvider({ children }) {
       return [];
     }
     setLoadingFiles(true);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const attemptFetch = async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25000);
+      try {
+        const res = await fetch(`${API_URL}/history?limit=50`, {
+          headers: authHeaders(),
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(`History fetch failed (${res.status})`);
+        return await res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
     try {
-      const res = await fetch(`${API_URL}/history?limit=50`, {
-        headers: authHeaders(),
-        signal: controller.signal,
-      });
-      if (!res.ok) throw new Error("History fetch failed");
-      const data = await res.json();
+      let data;
+      try {
+        data = await attemptFetch();
+      } catch {
+        // Retry once after 2s in case Render free-tier backend is waking up
+        await new Promise((r) => setTimeout(r, 2000));
+        data = await attemptFetch();
+      }
       const uploads = Array.isArray(data.uploads) ? data.uploads : [];
       setFiles(uploads);
       setChats(Array.isArray(data.chats) ? data.chats : []);
@@ -103,7 +118,6 @@ export function AppProvider({ children }) {
       setDbConnected(false);
       return [];
     } finally {
-      clearTimeout(timer);
       setLoadingFiles(false);
     }
   }, [accessToken, authHeaders]);
