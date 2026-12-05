@@ -125,7 +125,7 @@ npm run build
 ---
 
 ## Demo Video (Mandatory)
-- **YouTube Link:** `https://youtu.be/<your-demo-link>` *(Replace with your uploaded 2–3 minute YouTube demo link before final submission)*
+- **YouTube Link:** `https://youtu.be/yTSt83Ksg38?si=dRRHTpgK7NC_yT3n` 
 
 ---
 
